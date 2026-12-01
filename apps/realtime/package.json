@@ -13,12 +13,18 @@
   },
   "dependencies": {
     "@avela/contracts": "workspace:*",
+    "@avela/db": "workspace:*",
+    "@fastify/websocket": "^11.3.8",
     "fastify": "^5.6.2",
+    "ioredis": "^6.1.0",
+    "jose": "^6.2.19",
+    "ws": "^8.23.1",
     "zod": "^4.1.13"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
     "@types/node": "^24.10.1",
+    "@types/ws": "^8.18.2",
     "eslint": "^9.39.1",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",

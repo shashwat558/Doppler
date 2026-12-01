@@ -20,7 +20,13 @@ describe('realtime session tokens', () => {
     const sessionId = crypto.randomUUID()
     const userId = crypto.randomUUID()
     const { token, expiresAt } = await createRealtimeToken(
-      { sessionId, userId, clerkId: 'user_test', locale: 'en' },
+      {
+        sessionId,
+        userId,
+        clerkId: 'user_test',
+        locale: 'en',
+        scenario: 'work_meeting',
+      },
       environment,
     )
     const verified = await jwtVerify(
@@ -46,6 +52,7 @@ describe('realtime session tokens', () => {
           userId: crypto.randomUUID(),
           clerkId: 'user_test',
           locale: 'en',
+          scenario: 'work_meeting',
         },
         { ...environment, REALTIME_TOKEN_SECRET: 'short' },
       ),

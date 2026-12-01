@@ -53,6 +53,8 @@ export const realtimeTokenClaimsSchema = z.object({
   clerkId: z.string().min(1),
   sessionId: z.uuid(),
   locale: localeSchema,
+  scenario: scenarioKindSchema,
+  customTopic: z.string().min(3).max(160).optional(),
 })
 
 export type RealtimeTokenClaims = z.infer<typeof realtimeTokenClaimsSchema>

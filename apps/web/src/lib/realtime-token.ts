@@ -1,4 +1,4 @@
-import type { Locale } from '@avela/contracts'
+import type { Locale, ScenarioKind } from '@avela/contracts'
 import { SignJWT } from 'jose'
 import { z } from 'zod'
 
@@ -17,6 +17,8 @@ interface RealtimeTokenInput {
   clerkId: string
   sessionId: string
   locale: Locale
+  scenario: ScenarioKind
+  customTopic?: string
 }
 
 type RealtimeEnvironment = Record<string, string | undefined>
@@ -49,6 +51,8 @@ export async function createRealtimeToken(
     clerkId: input.clerkId,
     sessionId: input.sessionId,
     locale: input.locale,
+    scenario: input.scenario,
+    ...(input.customTopic ? { customTopic: input.customTopic } : {}),
   })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject(input.userId)

@@ -45,6 +45,8 @@ export async function POST(request: NextRequest) {
       clerkId,
       sessionId: session.id,
       locale,
+      scenario: body.data.scenario,
+      customTopic: body.data.customTopic,
     })
 
     return NextResponse.json(
