@@ -20,3 +20,155 @@ export const scenarioKindSchema = z.enum([
 ])
 
 export type ScenarioKind = z.infer<typeof scenarioKindSchema>
+
+export const practiceSessionRequestSchema = z
+  .object({
+    scenario: scenarioKindSchema,
+    customTopic: z.string().trim().min(3).max(160).optional(),
+    locale: localeSchema,
+  })
+  .superRefine((value, context) => {
+    if (value.scenario === 'custom' && !value.customTopic) {
+      context.addIssue({
+        code: 'custom',
+        message: 'A custom topic is required for a custom scenario.',
+        path: ['customTopic'],
+      })
+    }
+  })
+
+export type PracticeSessionRequest = z.infer<typeof practiceSessionRequestSchema>
+
+export const practiceSessionResponseSchema = z.object({
+  sessionId: z.uuid(),
+  token: z.string().min(1),
+  websocketUrl: z.string().url(),
+  expiresAt: z.string().datetime(),
+})
+
+export type PracticeSessionResponse = z.infer<typeof practiceSessionResponseSchema>
+
+export const audioFormatSchema = z.object({
+  encoding: z.literal('linear16'),
+  sampleRate: z.literal(16_000),
+  channels: z.literal(1),
+})
+
+export type AudioFormat = z.infer<typeof audioFormatSchema>
+
+const clientHelloSchema = z.object({
+  type: z.literal('client.hello'),
+  protocolVersion: z.literal(1),
+  token: z.string().min(1),
+  resumeAfter: z.number().int().nonnegative().default(0),
+})
+
+const audioStartSchema = z.object({
+  type: z.literal('audio.start'),
+  turnId: z.uuid(),
+  format: audioFormatSchema,
+})
+
+const audioStopSchema = z.object({
+  type: z.literal('audio.stop'),
+  turnId: z.uuid(),
+})
+
+const tutorInterruptSchema = z.object({
+  type: z.literal('tutor.interrupt'),
+})
+
+const sessionEndSchema = z.object({
+  type: z.literal('session.end'),
+})
+
+const pingSchema = z.object({
+  type: z.literal('ping'),
+  sentAt: z.number().int().nonnegative(),
+})
+
+export const realtimeClientMessageSchema = z.discriminatedUnion('type', [
+  clientHelloSchema,
+  audioStartSchema,
+  audioStopSchema,
+  tutorInterruptSchema,
+  sessionEndSchema,
+  pingSchema,
+])
+
+export type RealtimeClientMessage = z.infer<typeof realtimeClientMessageSchema>
+
+const sequencedEventSchema = z.object({
+  sequence: z.number().int().positive(),
+  occurredAt: z.string().datetime(),
+})
+
+export const realtimeServerEventSchema = z.discriminatedUnion('type', [
+  sequencedEventSchema.extend({
+    type: z.literal('connection.ready'),
+    sessionId: z.uuid(),
+    resumed: z.boolean(),
+  }),
+  sequencedEventSchema.extend({
+    type: z.literal('transcript.partial'),
+    turnId: z.uuid(),
+    text: z.string(),
+  }),
+  sequencedEventSchema.extend({
+    type: z.literal('transcript.final'),
+    turnId: z.uuid(),
+    text: z.string(),
+  }),
+  sequencedEventSchema.extend({
+    type: z.literal('tutor.text.delta'),
+    turnId: z.uuid(),
+    text: z.string(),
+  }),
+  sequencedEventSchema.extend({
+    type: z.literal('tutor.text.final'),
+    turnId: z.uuid(),
+    text: z.string(),
+  }),
+  sequencedEventSchema.extend({
+    type: z.literal('tutor.audio.start'),
+    turnId: z.uuid(),
+    format: z.object({
+      encoding: z.literal('linear16'),
+      sampleRate: z.number().int().positive(),
+      channels: z.literal(1),
+    }),
+  }),
+  sequencedEventSchema.extend({
+    type: z.literal('tutor.audio.end'),
+    turnId: z.uuid(),
+  }),
+  sequencedEventSchema.extend({
+    type: z.literal('turn.completed'),
+    userTurnId: z.uuid(),
+    tutorTurnId: z.uuid(),
+  }),
+  sequencedEventSchema.extend({
+    type: z.literal('session.ended'),
+  }),
+  sequencedEventSchema.extend({
+    type: z.literal('pong'),
+    sentAt: z.number().int().nonnegative(),
+  }),
+  sequencedEventSchema.extend({
+    type: z.literal('error'),
+    code: z.enum([
+      'invalid_message',
+      'not_ready',
+      'turn_mismatch',
+      'asr_unavailable',
+      'tutor_unavailable',
+      'tts_unavailable',
+      'session_expired',
+      'internal_error',
+    ]),
+    message: z.string().min(1),
+    recoverable: z.boolean(),
+  }),
+])
+
+export type RealtimeServerEvent = z.infer<typeof realtimeServerEventSchema>

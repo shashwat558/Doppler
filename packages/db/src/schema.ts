@@ -1,4 +1,14 @@
-import { bigint, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import {
+  bigint,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core'
 
 /** Clerk owns identity, credentials, sessions, and verified contact methods. */
 export const users = pgTable(
@@ -36,3 +46,57 @@ export const identityWebhookEvents = pgTable('identity_webhook_events', {
     .defaultNow()
     .notNull(),
 })
+
+export const practiceSessions = pgTable(
+  'practice_sessions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    scenario: text('scenario')
+      .$type<'job_interview' | 'work_meeting' | 'daily_conversation' | 'exam_speaking' | 'custom'>()
+      .notNull(),
+    customTopic: text('custom_topic'),
+    locale: text('locale').$type<'en' | 'es' | 'id'>().notNull(),
+    status: text('status')
+      .$type<'created' | 'active' | 'completed' | 'abandoned'>()
+      .default('created')
+      .notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    lastEventSequence: bigint('last_event_sequence', { mode: 'number' }).default(0).notNull(),
+    startedAt: timestamp('started_at', { mode: 'date', withTimezone: true }),
+    endedAt: timestamp('ended_at', { mode: 'date', withTimezone: true }),
+    createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+  },
+  (session) => [
+    uniqueIndex('practice_sessions_user_id_idempotency_key_uidx').on(
+      session.userId,
+      session.idempotencyKey,
+    ),
+    index('practice_sessions_user_id_created_at_idx').on(session.userId, session.createdAt),
+    index('practice_sessions_status_updated_at_idx').on(session.status, session.updatedAt),
+  ],
+)
+
+export const turns = pgTable(
+  'turns',
+  {
+    id: uuid('id').primaryKey(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => practiceSessions.id, { onDelete: 'cascade' }),
+    speaker: text('speaker').$type<'learner' | 'tutor'>().notNull(),
+    position: integer('position').notNull(),
+    transcript: text('transcript').notNull(),
+    providerMetadata: jsonb('provider_metadata').$type<Record<string, unknown>>(),
+    startedAt: timestamp('started_at', { mode: 'date', withTimezone: true }),
+    endedAt: timestamp('ended_at', { mode: 'date', withTimezone: true }),
+    createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+  },
+  (turn) => [
+    uniqueIndex('turns_session_id_position_uidx').on(turn.sessionId, turn.position),
+    index('turns_session_id_created_at_idx').on(turn.sessionId, turn.createdAt),
+  ],
+)

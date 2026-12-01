@@ -1,4 +1,4 @@
-import { lte } from 'drizzle-orm'
+import { and, eq, lte, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 
@@ -85,6 +85,129 @@ export async function applyIdentityEvent(event: IdentityEvent): Promise<'applied
 
     return 'applied'
   })
+}
+
+export interface ApplicationIdentity {
+  clerkId: string
+  primaryEmail?: string | null
+  displayName?: string | null
+  avatarUrl?: string | null
+  locale: 'en' | 'es' | 'id'
+}
+
+/** Ensure an authenticated Clerk user has an application row before a webhook arrives. */
+export async function ensureApplicationUser(identity: ApplicationIdentity) {
+  const [user] = await db
+    .insert(schema.users)
+    .values(identity)
+    .onConflictDoUpdate({
+      target: schema.users.clerkId,
+      set: {
+        primaryEmail: identity.primaryEmail,
+        displayName: identity.displayName,
+        avatarUrl: identity.avatarUrl,
+        locale: identity.locale,
+        updatedAt: new Date(),
+        deletedAt: null,
+      },
+    })
+    .returning({ id: schema.users.id, clerkId: schema.users.clerkId })
+
+  if (!user) throw new Error('Failed to synchronize application identity')
+  return user
+}
+
+export interface CreatePracticeSessionInput {
+  userId: string
+  idempotencyKey: string
+  scenario: 'job_interview' | 'work_meeting' | 'daily_conversation' | 'exam_speaking' | 'custom'
+  customTopic?: string
+  locale: 'en' | 'es' | 'id'
+}
+
+/** Create a session once for a user-controlled idempotency key. */
+export async function createPracticeSession(input: CreatePracticeSessionInput) {
+  return db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(schema.practiceSessions)
+      .values(input)
+      .onConflictDoNothing({
+        target: [schema.practiceSessions.userId, schema.practiceSessions.idempotencyKey],
+      })
+      .returning()
+
+    if (created) return created
+
+    const [existing] = await tx
+      .select()
+      .from(schema.practiceSessions)
+      .where(
+        and(
+          eq(schema.practiceSessions.userId, input.userId),
+          eq(schema.practiceSessions.idempotencyKey, input.idempotencyKey),
+        ),
+      )
+
+    if (!existing) throw new Error('Failed to create or find practice session')
+    return existing
+  })
+}
+
+export interface PersistTurnInput {
+  id: string
+  sessionId: string
+  speaker: 'learner' | 'tutor'
+  transcript: string
+  providerMetadata?: Record<string, unknown>
+  startedAt?: Date
+  endedAt?: Date
+}
+
+/** Persist a final transcript once and allocate its stable position atomically. */
+export async function persistFinalTurn(input: PersistTurnInput) {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.sessionId}))`)
+
+    const [existing] = await tx.select().from(schema.turns).where(eq(schema.turns.id, input.id))
+    if (existing) return existing
+
+    const [position] = await tx
+      .select({ value: sql<number>`coalesce(max(${schema.turns.position}), 0) + 1` })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, input.sessionId))
+
+    const [turn] = await tx
+      .insert(schema.turns)
+      .values({ ...input, position: position?.value ?? 1 })
+      .returning()
+
+    if (!turn) throw new Error('Failed to persist final turn')
+    return turn
+  })
+}
+
+export async function markPracticeSessionActive(sessionId: string, sequence: number) {
+  await db
+    .update(schema.practiceSessions)
+    .set({
+      status: 'active',
+      startedAt: sql`coalesce(${schema.practiceSessions.startedAt}, now())`,
+      lastEventSequence: sequence,
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.practiceSessions.id, sessionId))
+}
+
+export async function completePracticeSession(sessionId: string, sequence: number) {
+  await db
+    .update(schema.practiceSessions)
+    .set({
+      status: 'completed',
+      endedAt: new Date(),
+      lastEventSequence: sequence,
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.practiceSessions.id, sessionId))
 }
 
 export async function closeDatabaseConnection() {
