@@ -1,0 +1,114 @@
+{
+  "meta": {
+    "title": "Berbahasa Inggris dengan percaya diri",
+    "description": "Latih percakapan nyata, dapatkan masukan yang jelas, dan tingkatkan kemampuan berbicara setiap hari."
+  },
+  "nav": {
+    "how": "Cara kerja",
+    "scenarios": "Skenario",
+    "guides": "Panduan",
+    "start": "Mulai latihan",
+    "dashboard": "Latihanku"
+  },
+  "home": {
+    "eyebrow": "Pelatih bicara bahasa Inggris pribadi",
+    "titleStart": "Ucapkan bahasa Inggris yang sudah kamu",
+    "titleAccent": "kuasai.",
+    "subtitle": "Percakapan nyata bersama Mira, diikuti masukan yang tepat dan kesempatan untuk mengucapkannya dengan lebih baik. Bangun percaya diri, satu kalimat setiap kali.",
+    "primaryCta": "Buat rencana bicara",
+    "secondaryCta": "Lihat cara kerja",
+    "ctaNote": "Latihan harian pertama gratis · Tanpa kartu",
+    "methodEyebrow": "Siklus latihan yang lebih baik",
+    "methodTitle": "Percakapan menjadi kemajuan nyata.",
+    "methodBody": "Setiap sesi mengubah cara bicara alami menjadi peningkatan yang spesifik dan langsung bisa dilatih.",
+    "step1Title": "Berlatih",
+    "step1Body": "Pilih skenario nyata dan bicara secara alami dengan Mira sambil melihat transkrip langsung.",
+    "step2Title": "Memahami",
+    "step2Body": "Dapatkan masukan jelas tentang kelancaran, tata bahasa, kosakata, dan pelafalan setiap giliran.",
+    "step3Title": "Ucapkan lagi",
+    "step3Body": "Ucapkan kalimat yang diperbaiki dan dapatkan panduan pelafalan per kata dengan kesempatan mengulang.",
+    "step4Title": "Jadikan kebiasaan",
+    "step4Body": "Pantau kelemahan dan dapatkan latihan singkat dari kesalahan yang sering muncul.",
+    "scenariosEyebrow": "Latihan untuk keseharianmu",
+    "scenariosTitle": "Siapkan diri untuk percakapan yang penting.",
+    "scenariosBody": "Mulai dengan skenario terpandu atau bawa topikmu sendiri. Mira menyesuaikan tingkat dan tujuanmu.",
+    "scenarioInterview": "Wawancara kerja",
+    "scenarioInterviewLabel": "Karier",
+    "scenarioMeeting": "Rapat tim",
+    "scenarioMeetingLabel": "Pekerjaan",
+    "scenarioDaily": "Percakapan harian",
+    "scenarioDailyLabel": "Sehari-hari",
+    "finalTitle": "Sepuluh menit berbicara bisa mengubah percakapan esok hari.",
+    "finalBody": "Ceritakan tujuanmu dan dapatkan rencana bicara personal lewat beberapa pertanyaan singkat."
+  },
+  "heroVisual": {
+    "live": "Percakapan langsung",
+    "interview": "Latihan wawancara",
+    "question": "Ceritakan proyek yang paling kamu banggakan dan dampaknya.",
+    "answer": "I was leading the redesign and it improve our sign-ups by twenty percent.",
+    "feedback": "Masukan singkat",
+    "before": "I was leading · it improve",
+    "after": "I led · it improved",
+    "retry": "Ucapkan lagi"
+  },
+  "footer": {
+    "tagline": "Cara yang lebih tenang dan jelas untuk percaya diri berbahasa Inggris.",
+    "guides": "Panduan",
+    "privacy": "Privasi",
+    "terms": "Ketentuan"
+  },
+  "signIn": {
+    "back": "Kembali",
+    "eyebrow": "Mulai rencanamu",
+    "title": "Suaramu layak dilatih.",
+    "body": "Simpan rencana bicaramu dan lanjutkan dari perangkat apa pun.",
+    "legal": "Dengan melanjutkan, kamu menyetujui ketentuan Avela dan memahami pemberitahuan privasi. Pelajar usia 15–17 tahun mungkin memerlukan persetujuan wali yang terverifikasi sesuai negaranya.",
+    "quote": "Percaya diri tumbuh saat kamu mendengar dirimu membaik, bukan saat menunggu setiap kalimat sempurna."
+  },
+  "signUp": {
+    "back": "Kembali",
+    "eyebrow": "Buat akunmu",
+    "title": "Jadikan setiap latihan berarti.",
+    "body": "Simpan rencana bicara, kemajuan, dan latihan personalmu di satu tempat.",
+    "legal": "Dengan melanjutkan, kamu menyetujui ketentuan Avela dan memahami pemberitahuan privasi. Pelajar usia 15–17 tahun mungkin memerlukan persetujuan wali yang terverifikasi sesuai negaranya.",
+    "quote": "Suara yang percaya diri dibangun lewat percakapan kecil yang berguna, hari demi hari."
+  },
+  "dashboard": {
+    "signOut": "Keluar",
+    "eyebrow": "Ruang latihanmu",
+    "welcome": "Selamat datang, {name}.",
+    "learner": "pelajar",
+    "body": "Fondasi sudah siap. Latihan bicara langsung hadir di fase berikutnya.",
+    "practiceTitle": "Mulai percakapan",
+    "practiceBody": "Pilih skenario, bicara alami, dan lihat transkrip langsung.",
+    "planTitle": "Rencana bicaramu",
+    "planBody": "Rencana mingguan yang fokus pada tujuan, tingkat, dan kelemahan berulang.",
+    "coming": "Fase 3"
+  },
+  "blog": {
+    "eyebrow": "Panduan bicara Avela",
+    "title": "Ide praktis untuk berbahasa Inggris dengan nyaman.",
+    "body": "Panduan singkat untuk rapat, wawancara, percakapan sehari-hari, dan latihan terarah.",
+    "soon": "Segera hadir",
+    "article1Label": "Percaya diri",
+    "article1Title": "Tetap bicara saat lupa sebuah kata",
+    "article1Body": "Frasa sederhana untuk menjaga percakapan tetap mengalir.",
+    "article2Label": "Pekerjaan",
+    "article2Title": "Bicara jelas di rapat tim berikutnya",
+    "article2Body": "Struktur praktis untuk menyampaikan kabar dan pendapat tanpa terburu-buru.",
+    "article3Label": "Latihan",
+    "article3Title": "Mengapa mengulang satu kalimat efektif",
+    "article3Body": "Pengulangan singkat membantu tata bahasa dan pelafalan menjadi otomatis."
+  },
+  "error": {
+    "eyebrow": "Terjadi masalah",
+    "title": "Alurnya terputus.",
+    "body": "Pekerjaan yang tersimpan tetap aman. Coba muat bagian ini lagi.",
+    "retry": "Coba lagi"
+  },
+  "notFound": {
+    "title": "Halaman ini tersesat.",
+    "body": "Halaman yang kamu cari tidak ada atau telah dipindahkan.",
+    "home": "Kembali ke Avela"
+  }
+}

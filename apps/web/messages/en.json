@@ -1,0 +1,114 @@
+{
+  "meta": {
+    "title": "Speak English with confidence",
+    "description": "Practise real conversations, get clear feedback, and improve your spoken English every day."
+  },
+  "nav": {
+    "how": "How it works",
+    "scenarios": "Scenarios",
+    "guides": "Guides",
+    "start": "Start practising",
+    "dashboard": "My practice"
+  },
+  "home": {
+    "eyebrow": "Your private English speaking coach",
+    "titleStart": "Speak the English you already",
+    "titleAccent": "know.",
+    "subtitle": "Real conversations with Mira, followed by precise feedback and a chance to say it better. Build confidence one sentence at a time.",
+    "primaryCta": "Build my speaking plan",
+    "secondaryCta": "See how it works",
+    "ctaNote": "Your first daily practice is free · No card needed",
+    "methodEyebrow": "A better practice loop",
+    "methodTitle": "Conversation becomes real progress.",
+    "methodBody": "Every session turns natural speaking into specific, useful improvements you can practise immediately.",
+    "step1Title": "Practise",
+    "step1Body": "Choose a real-life scenario and speak naturally with Mira, with a live transcript as you go.",
+    "step2Title": "Understand",
+    "step2Body": "See clear feedback on fluency, grammar, vocabulary, and pronunciation after each turn.",
+    "step3Title": "Say it again",
+    "step3Body": "Speak the improved sentence and get word-by-word pronunciation guidance with retries.",
+    "step4Title": "Make it stick",
+    "step4Body": "Track weak spots over time and get short exercises built from your recurring mistakes.",
+    "scenariosEyebrow": "Practice that fits your life",
+    "scenariosTitle": "Prepare for the conversations that matter.",
+    "scenariosBody": "Start with a guided scenario or bring your own topic. Mira adapts to your level and goal.",
+    "scenarioInterview": "Job interview",
+    "scenarioInterviewLabel": "Career",
+    "scenarioMeeting": "Team meeting",
+    "scenarioMeetingLabel": "Work",
+    "scenarioDaily": "Daily conversation",
+    "scenarioDailyLabel": "Everyday",
+    "finalTitle": "Ten minutes of speaking can change tomorrow's conversation.",
+    "finalBody": "Tell us your goal and get a personalised speaking plan in a few quick questions."
+  },
+  "heroVisual": {
+    "live": "Live conversation",
+    "interview": "Interview practice",
+    "question": "Tell me about a project you're proud of and the impact it had.",
+    "answer": "I was leading the redesign and it improve our sign-ups by twenty percent.",
+    "feedback": "Quick feedback",
+    "before": "I was leading · it improve",
+    "after": "I led · it improved",
+    "retry": "Say it again"
+  },
+  "footer": {
+    "tagline": "A calmer, clearer way to become a confident English speaker.",
+    "guides": "Speaking guides",
+    "privacy": "Privacy",
+    "terms": "Terms"
+  },
+  "signIn": {
+    "back": "Back home",
+    "eyebrow": "Start your plan",
+    "title": "Your voice deserves practice.",
+    "body": "Save your speaking plan and continue from any device.",
+    "legal": "By continuing, you agree to Avela's terms and acknowledge the privacy notice. Learners aged 15–17 may need verified guardian consent based on their country.",
+    "quote": "Confidence comes from hearing yourself improve—not from waiting until every sentence is perfect."
+  },
+  "signUp": {
+    "back": "Back home",
+    "eyebrow": "Create your account",
+    "title": "Make every practice count.",
+    "body": "Save your speaking plan, progress, and personalised exercises in one place.",
+    "legal": "By continuing, you agree to Avela's terms and acknowledge the privacy notice. Learners aged 15–17 may need verified guardian consent based on their country.",
+    "quote": "A strong voice is built through small, useful conversations—one day at a time."
+  },
+  "dashboard": {
+    "signOut": "Sign out",
+    "eyebrow": "Your practice space",
+    "welcome": "Welcome, {name}.",
+    "learner": "learner",
+    "body": "The foundation is ready. Realtime speaking practice arrives in the next build phase.",
+    "practiceTitle": "Start a conversation",
+    "practiceBody": "Choose a scenario, speak naturally, and see the transcript live.",
+    "planTitle": "Your speaking plan",
+    "planBody": "A focused weekly plan based on your goals, level, and recurring weak spots.",
+    "coming": "Phase 3"
+  },
+  "blog": {
+    "eyebrow": "Avela speaking guides",
+    "title": "Practical ideas for speaking English with ease.",
+    "body": "Short, useful guides for meetings, interviews, everyday conversations, and deliberate practice.",
+    "soon": "Coming soon",
+    "article1Label": "Confidence",
+    "article1Title": "How to keep speaking when you forget a word",
+    "article1Body": "Simple recovery phrases that keep a conversation moving naturally.",
+    "article2Label": "Work",
+    "article2Title": "Sound clear in your next team meeting",
+    "article2Body": "A useful structure for sharing updates and making a point without rushing.",
+    "article3Label": "Practice",
+    "article3Title": "Why repeating one sentence works",
+    "article3Body": "How a short retry helps grammar and pronunciation become automatic."
+  },
+  "error": {
+    "eyebrow": "Something went wrong",
+    "title": "We lost the thread.",
+    "body": "Your saved work is safe. Try loading this part again.",
+    "retry": "Try again"
+  },
+  "notFound": {
+    "title": "This page wandered off.",
+    "body": "The page you were looking for does not exist or has moved.",
+    "home": "Back to Avela"
+  }
+}

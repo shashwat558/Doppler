@@ -1,0 +1,114 @@
+{
+  "meta": {
+    "title": "Habla inglés con confianza",
+    "description": "Practica conversaciones reales, recibe comentarios claros y mejora tu inglés hablado cada día."
+  },
+  "nav": {
+    "how": "Cómo funciona",
+    "scenarios": "Situaciones",
+    "guides": "Guías",
+    "start": "Empezar a practicar",
+    "dashboard": "Mi práctica"
+  },
+  "home": {
+    "eyebrow": "Tu coach privado de inglés hablado",
+    "titleStart": "Habla el inglés que ya",
+    "titleAccent": "conoces.",
+    "subtitle": "Conversaciones reales con Mira, seguidas de comentarios precisos y la oportunidad de decirlo mejor. Gana confianza frase a frase.",
+    "primaryCta": "Crear mi plan",
+    "secondaryCta": "Ver cómo funciona",
+    "ctaNote": "Tu primera práctica diaria es gratis · Sin tarjeta",
+    "methodEyebrow": "Un mejor ciclo de práctica",
+    "methodTitle": "La conversación se convierte en progreso real.",
+    "methodBody": "Cada sesión transforma el habla natural en mejoras concretas que puedes practicar al instante.",
+    "step1Title": "Practica",
+    "step1Body": "Elige una situación real y habla con naturalidad con Mira mientras ves la transcripción en directo.",
+    "step2Title": "Comprende",
+    "step2Body": "Recibe comentarios claros sobre fluidez, gramática, vocabulario y pronunciación después de cada turno.",
+    "step3Title": "Repítelo",
+    "step3Body": "Di la frase mejorada y recibe ayuda de pronunciación palabra por palabra con reintentos.",
+    "step4Title": "Consolídalo",
+    "step4Body": "Sigue tus puntos débiles y recibe ejercicios breves basados en tus errores frecuentes.",
+    "scenariosEyebrow": "Práctica para tu vida",
+    "scenariosTitle": "Prepárate para las conversaciones importantes.",
+    "scenariosBody": "Empieza con una situación guiada o trae tu propio tema. Mira se adapta a tu nivel y objetivo.",
+    "scenarioInterview": "Entrevista de trabajo",
+    "scenarioInterviewLabel": "Carrera",
+    "scenarioMeeting": "Reunión de equipo",
+    "scenarioMeetingLabel": "Trabajo",
+    "scenarioDaily": "Conversación diaria",
+    "scenarioDailyLabel": "Día a día",
+    "finalTitle": "Diez minutos hablando pueden cambiar la conversación de mañana.",
+    "finalBody": "Cuéntanos tu objetivo y recibe un plan personalizado con unas pocas preguntas."
+  },
+  "heroVisual": {
+    "live": "Conversación en directo",
+    "interview": "Práctica de entrevista",
+    "question": "Háblame de un proyecto del que estés orgulloso y de su impacto.",
+    "answer": "I was leading the redesign and it improve our sign-ups by twenty percent.",
+    "feedback": "Comentario rápido",
+    "before": "I was leading · it improve",
+    "after": "I led · it improved",
+    "retry": "Repítelo"
+  },
+  "footer": {
+    "tagline": "Una forma más tranquila y clara de hablar inglés con confianza.",
+    "guides": "Guías",
+    "privacy": "Privacidad",
+    "terms": "Términos"
+  },
+  "signIn": {
+    "back": "Volver",
+    "eyebrow": "Empieza tu plan",
+    "title": "Tu voz merece práctica.",
+    "body": "Guarda tu plan y continúa desde cualquier dispositivo.",
+    "legal": "Al continuar, aceptas los términos de Avela y reconoces el aviso de privacidad. Las personas de 15 a 17 años pueden necesitar el consentimiento verificado de un tutor según su país.",
+    "quote": "La confianza nace al escucharte mejorar, no al esperar que cada frase sea perfecta."
+  },
+  "signUp": {
+    "back": "Volver",
+    "eyebrow": "Crea tu cuenta",
+    "title": "Haz que cada práctica cuente.",
+    "body": "Guarda tu plan, progreso y ejercicios personalizados en un solo lugar.",
+    "legal": "Al continuar, aceptas los términos de Avela y reconoces el aviso de privacidad. Las personas de 15 a 17 años pueden necesitar el consentimiento verificado de un tutor según su país.",
+    "quote": "Una voz segura se construye con conversaciones pequeñas y útiles, un día a la vez."
+  },
+  "dashboard": {
+    "signOut": "Cerrar sesión",
+    "eyebrow": "Tu espacio de práctica",
+    "welcome": "Hola, {name}.",
+    "learner": "estudiante",
+    "body": "La base está lista. La práctica oral en tiempo real llega en la siguiente fase.",
+    "practiceTitle": "Inicia una conversación",
+    "practiceBody": "Elige una situación, habla con naturalidad y ve la transcripción en directo.",
+    "planTitle": "Tu plan de expresión oral",
+    "planBody": "Un plan semanal centrado en tus objetivos, nivel y puntos débiles.",
+    "coming": "Fase 3"
+  },
+  "blog": {
+    "eyebrow": "Guías de Avela",
+    "title": "Ideas prácticas para hablar inglés con soltura.",
+    "body": "Guías breves para reuniones, entrevistas, conversaciones diarias y práctica consciente.",
+    "soon": "Próximamente",
+    "article1Label": "Confianza",
+    "article1Title": "Cómo seguir hablando si olvidas una palabra",
+    "article1Body": "Frases sencillas para mantener la conversación en movimiento.",
+    "article2Label": "Trabajo",
+    "article2Title": "Habla con claridad en tu próxima reunión",
+    "article2Body": "Una estructura útil para compartir avances y expresar una idea sin prisas.",
+    "article3Label": "Práctica",
+    "article3Title": "Por qué repetir una frase funciona",
+    "article3Body": "Cómo un reintento breve vuelve automáticas la gramática y la pronunciación."
+  },
+  "error": {
+    "eyebrow": "Algo salió mal",
+    "title": "Perdimos el hilo.",
+    "body": "Tu trabajo guardado está seguro. Intenta cargar esta parte de nuevo.",
+    "retry": "Reintentar"
+  },
+  "notFound": {
+    "title": "Esta página se perdió.",
+    "body": "La página que buscas no existe o se ha movido.",
+    "home": "Volver a Avela"
+  }
+}

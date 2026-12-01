@@ -1,0 +1,102 @@
+@import 'tailwindcss';
+@import '@clerk/ui/themes/shadcn.css';
+
+:root {
+  --background: #f7f5ef;
+  --surface: #eeece5;
+  --ink: #1c2c26;
+  --ink-soft: #5d6a65;
+  --line: #dcdad2;
+  --accent: #cde66f;
+  --accent-strong: #bdd953;
+  --coral: #d86f58;
+  --focus: #6b8336;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--ink);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+* {
+  border-color: var(--line);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+a,
+button,
+select {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.font-serif {
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.nav-link {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 550;
+  transition: color 160ms ease;
+}
+
+.nav-link:hover {
+  color: var(--ink);
+}
+
+.section-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.glass-card {
+  background: color-mix(in srgb, white 78%, transparent);
+  backdrop-filter: blur(22px);
+}
+
+.hero-grid {
+  background-image:
+    radial-gradient(circle at 80% 20%, rgba(205, 230, 111, 0.22), transparent 26rem),
+    linear-gradient(rgba(28, 44, 38, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(28, 44, 38, 0.035) 1px, transparent 1px);
+  background-size:
+    auto,
+    40px 40px,
+    40px 40px;
+  background-position: center, center, center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

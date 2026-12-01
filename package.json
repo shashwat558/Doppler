@@ -1,0 +1,29 @@
+{
+  "name": "avela",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.22.0",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "build": "turbo build",
+    "db:generate": "pnpm --filter @avela/db db:generate",
+    "db:migrate": "pnpm --filter @avela/db db:migrate",
+    "dev": "turbo dev",
+    "dev:services": "docker compose up -d postgres redis",
+    "lint": "turbo lint",
+    "test": "turbo test",
+    "test:integration": "pnpm --filter @avela/db test:integration",
+    "typecheck": "turbo typecheck",
+    "format:check": "prettier --check .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "globals": "^16.5.0",
+    "prettier": "^3.7.4",
+    "prettier-plugin-tailwindcss": "^0.7.1",
+    "turbo": "^2.6.1",
+    "typescript": "^5.9.3"
+  }
+}
