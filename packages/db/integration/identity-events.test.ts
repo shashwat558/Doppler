@@ -130,6 +130,7 @@ describe('identity webhook inbox', () => {
     await requestTurnFeedback(firstTurn.id)
     const processing = await markTurnFeedbackProcessing(firstTurn.id)
     expect(processing?.attempts).toBe(1)
+    await expect(markTurnFeedbackProcessing(firstTurn.id)).resolves.toBeUndefined()
     expect(await getTurnFeedbackInput(firstTurn.id)).toMatchObject({
       transcript: firstTurn.transcript,
       scenario: 'work_meeting',

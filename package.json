@@ -10,7 +10,7 @@
     "build": "turbo build",
     "db:generate": "pnpm --filter @avela/db db:generate",
     "db:migrate": "pnpm --filter @avela/db db:migrate",
-    "dev": "turbo dev",
+    "dev": "dotenv -e .env.local -- turbo dev",
     "dev:services": "docker compose up -d postgres redis",
     "lint": "turbo lint",
     "test": "turbo test",
@@ -20,6 +20,7 @@
     "format": "prettier --write ."
   },
   "devDependencies": {
+    "dotenv-cli": "^11.1.0",
     "globals": "^16.5.0",
     "prettier": "^3.7.4",
     "prettier-plugin-tailwindcss": "^0.7.1",

@@ -125,7 +125,30 @@
     "speak": "Hablar",
     "finishSpeaking": "Terminé de hablar",
     "interrupt": "Interrumpir y hablar",
-    "backToDashboard": "Volver a mi práctica"
+    "backToDashboard": "Volver a mi práctica",
+    "feedback": {
+      "preparing": "Preparando tus comentarios…",
+      "delayed": "Los comentarios tardan más de lo esperado. Tu turno está guardado y se puede volver a procesar.",
+      "fluency": "Fluidez",
+      "grammar": "Gramática",
+      "vocabulary": "Vocabulario",
+      "pronunciation": "Pronunciación",
+      "pending": "Tras repetir",
+      "youSaid": "Dijiste",
+      "better": "Una versión más clara",
+      "categories": {
+        "tense": "Tiempo verbal",
+        "agreement": "Concordancia",
+        "article": "Artículo",
+        "preposition": "Preposición",
+        "word_choice": "Elección de palabras",
+        "word_order": "Orden de palabras",
+        "clarity": "Claridad",
+        "fluency": "Fluidez",
+        "vocabulary": "Vocabulario",
+        "other": "Consejo"
+      }
+    }
   },
   "blog": {
     "eyebrow": "Guías de Avela",

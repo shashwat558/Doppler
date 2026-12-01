@@ -125,7 +125,30 @@
     "speak": "Bicara",
     "finishSpeaking": "Selesai bicara",
     "interrupt": "Sela dan bicara",
-    "backToDashboard": "Kembali ke latihanku"
+    "backToDashboard": "Kembali ke latihanku",
+    "feedback": {
+      "preparing": "Menyiapkan masukanmu…",
+      "delayed": "Masukan membutuhkan waktu lebih lama. Giliranmu tersimpan dan dapat diproses ulang.",
+      "fluency": "Kelancaran",
+      "grammar": "Tata bahasa",
+      "vocabulary": "Kosakata",
+      "pronunciation": "Pelafalan",
+      "pending": "Setelah mengulang",
+      "youSaid": "Kamu mengatakan",
+      "better": "Versi yang lebih jelas",
+      "categories": {
+        "tense": "Bentuk waktu",
+        "agreement": "Kesesuaian",
+        "article": "Artikel",
+        "preposition": "Preposisi",
+        "word_choice": "Pilihan kata",
+        "word_order": "Urutan kata",
+        "clarity": "Kejelasan",
+        "fluency": "Kelancaran",
+        "vocabulary": "Kosakata",
+        "other": "Saran"
+      }
+    }
   },
   "blog": {
     "eyebrow": "Panduan bicara Avela",

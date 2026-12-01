@@ -5,6 +5,9 @@ import {
   realtimeServerEventSchema,
   type RealtimeServerEvent,
   type ScenarioKind,
+  type TurnFeedbackPayload,
+  type TurnFeedbackResponse,
+  turnFeedbackResponseSchema,
 } from '@avela/contracts'
 import { ArrowLeft, CircleStop, Headphones, LoaderCircle, Mic, PhoneOff } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
@@ -29,6 +32,76 @@ const scenarios: ScenarioKind[] = [
   'exam_speaking',
   'custom',
 ]
+
+function FeedbackCard({ feedback }: { feedback: TurnFeedbackPayload }) {
+  const t = useTranslations('practice.feedback')
+  const scores = [
+    ['fluency', feedback.scores.fluency],
+    ['grammar', feedback.scores.grammar],
+    ['vocabulary', feedback.scores.vocabulary],
+    ['pronunciation', feedback.scores.pronunciation],
+  ] as const
+
+  return (
+    <aside className="mt-3 rounded-2xl border border-[var(--accent-strong)]/50 bg-[var(--accent)]/10 p-4 sm:p-5">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {scores.map(([name, score]) => (
+          <div key={name} className="rounded-xl bg-white px-3 py-2 text-center">
+            <span className="block text-[0.68rem] font-bold tracking-wider text-[var(--ink-soft)] uppercase">
+              {t(name)}
+            </span>
+            <span className="mt-1 block text-lg font-semibold">
+              {score === null ? t('pending') : `${score}/9`}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl bg-white p-3">
+          <span className="text-xs font-bold text-[var(--ink-soft)]">{t('youSaid')}</span>
+          <p className="mt-1 text-sm leading-6">
+            {feedback.originalMarkup.map((segment, index) =>
+              segment.kind === 'error' ? (
+                <del key={index} className="rounded bg-red-100 px-0.5 text-red-800 decoration-2">
+                  {segment.text}
+                </del>
+              ) : (
+                <span key={index}>{segment.text}</span>
+              ),
+            )}
+          </p>
+        </div>
+        <div className="rounded-xl bg-white p-3">
+          <span className="text-xs font-bold text-[var(--ink-soft)]">{t('better')}</span>
+          <p className="mt-1 text-sm leading-6">
+            {feedback.correctedMarkup.map((segment, index) =>
+              segment.kind === 'change' ? (
+                <mark key={index} className="rounded bg-[var(--accent)] px-0.5 text-[var(--ink)]">
+                  {segment.text}
+                </mark>
+              ) : (
+                <span key={index}>{segment.text}</span>
+              ),
+            )}
+          </p>
+        </div>
+      </div>
+      {feedback.explanations.length > 0 && (
+        <ul className="mt-4 space-y-2">
+          {feedback.explanations.map((explanation, index) => (
+            <li key={`${explanation.category}-${index}`} className="text-sm leading-6">
+              <span className="mr-2 rounded-full bg-white px-2 py-1 text-[0.68rem] font-bold tracking-wide uppercase">
+                {t(`categories.${explanation.category}`)}
+              </span>
+              {explanation.explanation}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-4 text-sm font-medium text-[var(--focus)]">{feedback.encouragement}</p>
+    </aside>
+  )
+}
 
 class PcmPlayer {
   private context?: AudioContext
@@ -116,6 +189,7 @@ export function PracticeRoom() {
   const [partialTranscript, setPartialTranscript] = useState('')
   const [tutorDraft, setTutorDraft] = useState('')
   const [notice, setNotice] = useState<string>()
+  const [turnFeedback, setTurnFeedback] = useState<Record<string, TurnFeedbackResponse>>({})
 
   const socketRef = useRef<WebSocket | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -136,6 +210,32 @@ export function PracticeRoom() {
     scenarioRef.current = scenario
     customTopicRef.current = customTopic
   }, [scenario, customTopic])
+
+  const pollFeedback = useCallback(async (turnId: string) => {
+    setTurnFeedback((current) => ({ ...current, [turnId]: { status: 'queued', turnId } }))
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      try {
+        const response = await fetch(`/api/feedback/turn/${turnId}`, { cache: 'no-store' })
+        if (response.ok) {
+          const feedback = turnFeedbackResponseSchema.parse(await response.json())
+          setTurnFeedback((current) => ({ ...current, [turnId]: feedback }))
+          if (
+            feedback.status === 'ready' ||
+            (feedback.status === 'failed' && !feedback.retryable)
+          ) {
+            return
+          }
+        }
+      } catch {
+        // The durable job can finish after a transient browser or network failure.
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 1_500))
+    }
+    setTurnFeedback((current) => ({
+      ...current,
+      [turnId]: { status: 'failed', turnId, retryable: true },
+    }))
+  }, [])
 
   const requestSession = useCallback(async () => {
     idempotencyKeyRef.current ??= crypto.randomUUID()
@@ -190,6 +290,7 @@ export function PracticeRoom() {
           return
         case 'turn.completed':
           setRoomState('ready')
+          void pollFeedback(event.userTurnId)
           return
         case 'session.ended':
           setRoomState('ended')
@@ -201,7 +302,7 @@ export function PracticeRoom() {
           return
       }
     },
-    [roomState, t],
+    [pollFeedback, roomState, t],
   )
 
   const connect = useCallback(
@@ -439,21 +540,40 @@ export function PracticeRoom() {
             <p className="mt-2 text-sm leading-6 text-[var(--ink-soft)]">{t('readyBody')}</p>
           </div>
         )}
-        {transcript.map((item) => (
-          <div
-            key={item.id}
-            className={`flex ${item.speaker === 'learner' ? 'justify-end' : 'justify-start'}`}
-          >
-            <div
-              className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-6 sm:max-w-[70%] ${item.speaker === 'learner' ? 'bg-[var(--ink)] text-white' : 'bg-[var(--surface)]'}`}
-            >
-              <span className="mb-1 block text-[0.68rem] font-bold tracking-wider uppercase opacity-60">
-                {item.speaker === 'learner' ? t('you') : 'Mira'}
-              </span>
-              {item.text}
+        {transcript.map((item) => {
+          const feedback = turnFeedback[item.id]
+          return (
+            <div key={item.id}>
+              <div
+                className={`flex ${item.speaker === 'learner' ? 'justify-end' : 'justify-start'}`}
+              >
+                <div
+                  className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-6 sm:max-w-[70%] ${item.speaker === 'learner' ? 'bg-[var(--ink)] text-white' : 'bg-[var(--surface)]'}`}
+                >
+                  <span className="mb-1 block text-[0.68rem] font-bold tracking-wider uppercase opacity-60">
+                    {item.speaker === 'learner' ? t('you') : 'Mira'}
+                  </span>
+                  {item.text}
+                </div>
+              </div>
+              {item.speaker === 'learner' && feedback?.status === 'ready' && (
+                <FeedbackCard feedback={feedback.feedback} />
+              )}
+              {item.speaker === 'learner' &&
+                (feedback?.status === 'queued' || feedback?.status === 'processing') && (
+                  <div className="mt-3 rounded-2xl border bg-[var(--surface)] p-4 text-sm text-[var(--ink-soft)]">
+                    <LoaderCircle className="mr-2 inline size-4 animate-spin" />
+                    {t('feedback.preparing')}
+                  </div>
+                )}
+              {item.speaker === 'learner' && feedback?.status === 'failed' && (
+                <div className="mt-3 rounded-2xl border border-[var(--coral)]/40 bg-red-50 p-4 text-sm text-red-800">
+                  {t('feedback.delayed')}
+                </div>
+              )}
             </div>
-          </div>
-        ))}
+          )
+        })}
         {partialTranscript && (
           <div className="flex justify-end">
             <div className="max-w-[88%] rounded-2xl bg-[var(--ink)]/70 px-4 py-3 text-sm text-white sm:max-w-[70%]">

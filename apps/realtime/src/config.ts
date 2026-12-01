@@ -33,6 +33,9 @@ const configSchema = z.object({
   TTS_FALLBACK_URL: z.url().optional(),
   TTS_FALLBACK_API_KEY: z.string().min(1).optional(),
   TTS_FALLBACK_MODEL: z.string().min(1).optional(),
+  APP_INTERNAL_URL: z.url().default('http://localhost:3000'),
+  QSTASH_TOKEN: z.string().min(1).optional(),
+  FEEDBACK_JOB_SECRET: z.string().min(32).default('local-feedback-job-secret-change-in-production'),
 })
 
 export type RealtimeConfig = z.infer<typeof configSchema> & { SESSION_STORE: 'memory' | 'redis' }
@@ -63,6 +66,7 @@ export function readConfig(environment: NodeJS.ProcessEnv = process.env): Realti
     ) {
       throw new Error('Production requires configured fallback providers')
     }
+    if (!config.QSTASH_TOKEN) throw new Error('Production requires the durable feedback queue')
   }
   if (
     config.ASR_PROVIDER === 'streaming' &&

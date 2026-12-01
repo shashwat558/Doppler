@@ -86,6 +86,7 @@ function dependencies(eventStore = new MemorySessionEventStore()) {
       recognition: new MockRecognitionAdapter('I led a project for my team.'),
       conversation: new MockConversationAdapter(),
       speech: new MockSpeechSynthesisAdapter(),
+      feedback: { enqueue: vi.fn(async () => {}) },
       persistence,
     } satisfies ServerDependencies,
     persistence,
@@ -173,6 +174,7 @@ describe('realtime service', () => {
       [...first.events.map((event) => event.sequence)].sort((a, b) => a - b),
     )
     expect(testDependencies.persistence.persistTurn).toHaveBeenCalledTimes(2)
+    expect(testDependencies.dependencies.feedback.enqueue).toHaveBeenCalledWith(learnerTurnId)
 
     firstSocket.close()
     const secondSocket = await connect(websocketUrl)

@@ -30,6 +30,7 @@ import type {
 } from './adapters/types.js'
 import { verifyRealtimeToken } from './auth.js'
 import type { RealtimeConfig } from './config.js'
+import { DurableFeedbackDispatcher, type FeedbackDispatcher } from './feedback-dispatcher.js'
 import {
   MemorySessionEventStore,
   RedisSessionEventStore,
@@ -53,6 +54,7 @@ export interface ServerDependencies {
   recognition: RecognitionAdapter
   conversation: ConversationAdapter
   speech: SpeechSynthesisAdapter
+  feedback: FeedbackDispatcher
   persistence: PersistenceAdapter
 }
 
@@ -122,6 +124,7 @@ function defaultDependencies(config: RealtimeConfig): ServerDependencies {
     recognition,
     conversation,
     speech,
+    feedback: new DurableFeedbackDispatcher(config),
     persistence: {
       markActive: markPracticeSessionActive,
       persistTurn: persistFinalTurn,
@@ -209,11 +212,13 @@ export function buildServer(
       ) => {
         try {
           await dependencies.persistence.persistTurn(input)
+          return true
         } catch (error) {
           server.log.error(
             { error, sessionId: input.sessionId, turnId: input.id },
             'turn persistence failed',
           )
+          return false
         }
       }
 
@@ -321,7 +326,7 @@ export function buildServer(
           text: learnerText,
         })
         history.push({ role: 'learner', text: learnerText })
-        await persistWithoutBlockingConversation({
+        const learnerTurnPersisted = await persistWithoutBlockingConversation({
           id: learnerTurnId,
           sessionId,
           speaker: 'learner',
@@ -329,6 +334,14 @@ export function buildServer(
           ...(recognitionResult.metadata ? { providerMetadata: recognitionResult.metadata } : {}),
           endedAt: new Date(),
         })
+        if (learnerTurnPersisted) {
+          void dependencies.feedback.enqueue(learnerTurnId).catch((error) => {
+            server.log.error(
+              { error, sessionId, turnId: learnerTurnId },
+              'feedback dispatch failed',
+            )
+          })
+        }
 
         const tutorTurnId = crypto.randomUUID()
         const generationController = new AbortController()

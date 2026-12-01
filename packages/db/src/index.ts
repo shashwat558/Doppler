@@ -1,4 +1,4 @@
-import { and, eq, lte, sql } from 'drizzle-orm'
+import { and, eq, inArray, lt, lte, sql } from 'drizzle-orm'
 import type { TurnFeedbackPayload } from '@avela/contracts'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
@@ -247,7 +247,13 @@ export async function markTurnFeedbackProcessing(turnId: string) {
       attempts: sql`${schema.turnFeedback.attempts} + 1`,
       updatedAt: new Date(),
     })
-    .where(eq(schema.turnFeedback.turnId, turnId))
+    .where(
+      and(
+        eq(schema.turnFeedback.turnId, turnId),
+        inArray(schema.turnFeedback.status, ['queued', 'failed']),
+        lt(schema.turnFeedback.attempts, 5),
+      ),
+    )
     .returning()
   return feedback
 }
@@ -298,6 +304,14 @@ export async function getTurnFeedbackForIdentity(turnId: string, clerkId: string
     .innerJoin(schema.users, eq(schema.practiceSessions.userId, schema.users.id))
     .where(and(eq(schema.turnFeedback.turnId, turnId), eq(schema.users.clerkId, clerkId)))
   return result?.feedback
+}
+
+export async function getTurnFeedback(turnId: string) {
+  const [feedback] = await db
+    .select()
+    .from(schema.turnFeedback)
+    .where(eq(schema.turnFeedback.turnId, turnId))
+  return feedback
 }
 
 export async function closeDatabaseConnection() {

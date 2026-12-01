@@ -125,7 +125,30 @@
     "speak": "Speak",
     "finishSpeaking": "Done speaking",
     "interrupt": "Interrupt and speak",
-    "backToDashboard": "Back to my practice"
+    "backToDashboard": "Back to my practice",
+    "feedback": {
+      "preparing": "Preparing your feedback…",
+      "delayed": "Feedback is taking longer than expected. Your turn is saved and processing can be retried.",
+      "fluency": "Fluency",
+      "grammar": "Grammar",
+      "vocabulary": "Vocabulary",
+      "pronunciation": "Pronunciation",
+      "pending": "After retry",
+      "youSaid": "You said",
+      "better": "A clearer version",
+      "categories": {
+        "tense": "Tense",
+        "agreement": "Agreement",
+        "article": "Article",
+        "preposition": "Preposition",
+        "word_choice": "Word choice",
+        "word_order": "Word order",
+        "clarity": "Clarity",
+        "fluency": "Fluency",
+        "vocabulary": "Vocabulary",
+        "other": "Tip"
+      }
+    }
   },
   "blog": {
     "eyebrow": "Avela speaking guides",
