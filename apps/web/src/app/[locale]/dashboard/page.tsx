@@ -4,6 +4,7 @@ import { Mic, Sparkles } from 'lucide-react'
 import { getTranslations, setRequestLocale } from 'next-intl/server'
 
 import { BrandMark } from '@/components/brand-mark'
+import { Button } from '@/components/ui/button'
 import { Link } from '@/i18n/navigation'
 
 export default async function DashboardPage({ params }: { params: Promise<{ locale: string }> }) {
@@ -34,9 +35,11 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
             <Mic className="size-6 text-[var(--coral)]" />
             <h2 className="mt-6 text-xl font-semibold">{t('practiceTitle')}</h2>
             <p className="mt-2 text-sm leading-6 text-[var(--ink-soft)]">{t('practiceBody')}</p>
-            <span className="mt-6 inline-block rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-semibold">
-              {t('coming')}
-            </span>
+            <Button asChild className="mt-6">
+              <Link href="/practice">
+                <Mic /> {t('startPractice')}
+              </Link>
+            </Button>
           </div>
           <div className="rounded-3xl border bg-white p-7">
             <Sparkles className="size-6 text-[var(--focus)]" />

@@ -378,7 +378,7 @@ export function buildServer(
             tutorTurnId,
           })
         }
-        turnAbortController = undefined
+      if (turnAbortController === generationController) turnAbortController = undefined
       }
 
       const handleMessage = async (message: RealtimeClientMessage) => {
@@ -392,7 +392,11 @@ export function buildServer(
           case 'audio.start':
             return handleAudioStart(message)
           case 'audio.stop':
-            return handleAudioStop(message)
+          void handleAudioStop(message).catch(async (error) => {
+            server.log.error({ error, sessionId }, 'turn processing failed')
+            await sendError('internal_error', 'The turn hit an unexpected error.', true)
+          })
+          return
           case 'tutor.interrupt':
             turnAbortController?.abort(new Error('Tutor response interrupted'))
             return
