@@ -183,3 +183,91 @@ export const realtimeServerEventSchema = z.discriminatedUnion('type', [
 ])
 
 export type RealtimeServerEvent = z.infer<typeof realtimeServerEventSchema>
+
+export const feedbackCategorySchema = z.enum([
+  'tense',
+  'agreement',
+  'article',
+  'preposition',
+  'word_choice',
+  'word_order',
+  'clarity',
+  'fluency',
+  'vocabulary',
+  'other',
+])
+
+export type FeedbackCategory = z.infer<typeof feedbackCategorySchema>
+
+const scoreSchema = z.number().min(0).max(9).multipleOf(0.5)
+
+export const feedbackScoresSchema = z.object({
+  fluency: scoreSchema,
+  grammar: scoreSchema,
+  vocabulary: scoreSchema,
+  pronunciation: scoreSchema.nullable(),
+})
+
+const originalMarkupSegmentSchema = z.object({
+  text: z.string().min(1),
+  kind: z.enum(['unchanged', 'error']),
+})
+
+const correctedMarkupSegmentSchema = z.object({
+  text: z.string().min(1),
+  kind: z.enum(['unchanged', 'change']),
+})
+
+export const feedbackExplanationSchema = z.object({
+  category: feedbackCategorySchema,
+  before: z.string().min(1),
+  after: z.string().min(1),
+  explanation: z.string().min(1).max(240),
+})
+
+export const turnFeedbackPayloadSchema = z
+  .object({
+    scores: feedbackScoresSchema,
+    originalSentence: z.string().min(1),
+    correctedSentence: z.string().min(1),
+    originalMarkup: z.array(originalMarkupSegmentSchema).min(1).max(40),
+    correctedMarkup: z.array(correctedMarkupSegmentSchema).min(1).max(40),
+    explanations: z.array(feedbackExplanationSchema).max(8),
+    encouragement: z.string().min(1).max(180),
+  })
+  .superRefine((feedback, context) => {
+    if (
+      feedback.originalMarkup.map((segment) => segment.text).join('') !== feedback.originalSentence
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['originalMarkup'],
+        message: 'Original markup must reconstruct the original sentence.',
+      })
+    }
+    if (
+      feedback.correctedMarkup.map((segment) => segment.text).join('') !==
+      feedback.correctedSentence
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['correctedMarkup'],
+        message: 'Corrected markup must reconstruct the corrected sentence.',
+      })
+    }
+  })
+
+export type TurnFeedbackPayload = z.infer<typeof turnFeedbackPayloadSchema>
+
+export const turnFeedbackResponseSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('queued'), turnId: z.uuid() }),
+  z.object({ status: z.literal('processing'), turnId: z.uuid() }),
+  z.object({ status: z.literal('failed'), turnId: z.uuid(), retryable: z.boolean() }),
+  z.object({
+    status: z.literal('ready'),
+    turnId: z.uuid(),
+    feedback: turnFeedbackPayloadSchema,
+  }),
+])
+
+export type TurnFeedbackResponse = z.infer<typeof turnFeedbackResponseSchema>

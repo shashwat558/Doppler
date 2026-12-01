@@ -3,12 +3,14 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import type { TurnFeedbackPayload } from '@avela/contracts'
 
 /** Clerk owns identity, credentials, sessions, and verified contact methods. */
 export const users = pgTable(
@@ -98,5 +100,45 @@ export const turns = pgTable(
   (turn) => [
     uniqueIndex('turns_session_id_position_uidx').on(turn.sessionId, turn.position),
     index('turns_session_id_created_at_idx').on(turn.sessionId, turn.createdAt),
+  ],
+)
+
+export const turnFeedback = pgTable(
+  'turn_feedback',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    turnId: uuid('turn_id')
+      .notNull()
+      .references(() => turns.id, { onDelete: 'cascade' }),
+    status: text('status')
+      .$type<'queued' | 'processing' | 'ready' | 'failed'>()
+      .default('queued')
+      .notNull(),
+    fluencyScore: numeric('fluency_score', { precision: 2, scale: 1, mode: 'number' }),
+    grammarScore: numeric('grammar_score', { precision: 2, scale: 1, mode: 'number' }),
+    vocabularyScore: numeric('vocabulary_score', { precision: 2, scale: 1, mode: 'number' }),
+    pronunciationScore: numeric('pronunciation_score', {
+      precision: 2,
+      scale: 1,
+      mode: 'number',
+    }),
+    originalSentence: text('original_sentence'),
+    correctedSentence: text('corrected_sentence'),
+    originalMarkup: jsonb('original_markup').$type<TurnFeedbackPayload['originalMarkup']>(),
+    correctedMarkup: jsonb('corrected_markup').$type<TurnFeedbackPayload['correctedMarkup']>(),
+    explanations: jsonb('explanations').$type<TurnFeedbackPayload['explanations']>(),
+    encouragement: text('encouragement'),
+    providerModel: text('provider_model'),
+    attempts: integer('attempts').default(0).notNull(),
+    lastErrorCode: text('last_error_code'),
+    requestedAt: timestamp('requested_at', { mode: 'date', withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    completedAt: timestamp('completed_at', { mode: 'date', withTimezone: true }),
+    updatedAt: timestamp('updated_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+  },
+  (feedback) => [
+    uniqueIndex('turn_feedback_turn_id_uidx').on(feedback.turnId),
+    index('turn_feedback_status_requested_at_idx').on(feedback.status, feedback.requestedAt),
   ],
 )

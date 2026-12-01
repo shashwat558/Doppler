@@ -192,6 +192,9 @@ importers:
 
   packages/db:
     dependencies:
+      '@avela/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       drizzle-orm:
         specifier: ^0.44.7
         version: 0.44.7(postgres@3.4.10)

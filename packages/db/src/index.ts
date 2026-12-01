@@ -1,4 +1,5 @@
 import { and, eq, lte, sql } from 'drizzle-orm'
+import type { TurnFeedbackPayload } from '@avela/contracts'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 
@@ -208,6 +209,95 @@ export async function completePracticeSession(sessionId: string, sequence: numbe
       updatedAt: new Date(),
     })
     .where(eq(schema.practiceSessions.id, sessionId))
+}
+
+export async function requestTurnFeedback(turnId: string) {
+  const [feedback] = await db
+    .insert(schema.turnFeedback)
+    .values({ turnId })
+    .onConflictDoUpdate({
+      target: schema.turnFeedback.turnId,
+      set: { updatedAt: new Date() },
+    })
+    .returning()
+  if (!feedback) throw new Error('Failed to request turn feedback')
+  return feedback
+}
+
+export async function getTurnFeedbackInput(turnId: string) {
+  const [result] = await db
+    .select({
+      turnId: schema.turns.id,
+      transcript: schema.turns.transcript,
+      scenario: schema.practiceSessions.scenario,
+      customTopic: schema.practiceSessions.customTopic,
+      locale: schema.practiceSessions.locale,
+    })
+    .from(schema.turns)
+    .innerJoin(schema.practiceSessions, eq(schema.turns.sessionId, schema.practiceSessions.id))
+    .where(and(eq(schema.turns.id, turnId), eq(schema.turns.speaker, 'learner')))
+  return result
+}
+
+export async function markTurnFeedbackProcessing(turnId: string) {
+  const [feedback] = await db
+    .update(schema.turnFeedback)
+    .set({
+      status: 'processing',
+      attempts: sql`${schema.turnFeedback.attempts} + 1`,
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.turnFeedback.turnId, turnId))
+    .returning()
+  return feedback
+}
+
+export async function completeTurnFeedback(
+  turnId: string,
+  feedback: TurnFeedbackPayload,
+  providerModel: string,
+) {
+  const [saved] = await db
+    .update(schema.turnFeedback)
+    .set({
+      status: 'ready',
+      fluencyScore: feedback.scores.fluency,
+      grammarScore: feedback.scores.grammar,
+      vocabularyScore: feedback.scores.vocabulary,
+      pronunciationScore: feedback.scores.pronunciation,
+      originalSentence: feedback.originalSentence,
+      correctedSentence: feedback.correctedSentence,
+      originalMarkup: feedback.originalMarkup,
+      correctedMarkup: feedback.correctedMarkup,
+      explanations: feedback.explanations,
+      encouragement: feedback.encouragement,
+      providerModel,
+      lastErrorCode: null,
+      completedAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.turnFeedback.turnId, turnId))
+    .returning()
+  if (!saved) throw new Error('Feedback request was not found')
+  return saved
+}
+
+export async function failTurnFeedback(turnId: string, errorCode: string) {
+  await db
+    .update(schema.turnFeedback)
+    .set({ status: 'failed', lastErrorCode: errorCode, updatedAt: new Date() })
+    .where(eq(schema.turnFeedback.turnId, turnId))
+}
+
+export async function getTurnFeedbackForIdentity(turnId: string, clerkId: string) {
+  const [result] = await db
+    .select({ feedback: schema.turnFeedback })
+    .from(schema.turnFeedback)
+    .innerJoin(schema.turns, eq(schema.turnFeedback.turnId, schema.turns.id))
+    .innerJoin(schema.practiceSessions, eq(schema.turns.sessionId, schema.practiceSessions.id))
+    .innerJoin(schema.users, eq(schema.practiceSessions.userId, schema.users.id))
+    .where(and(eq(schema.turnFeedback.turnId, turnId), eq(schema.users.clerkId, clerkId)))
+  return result?.feedback
 }
 
 export async function closeDatabaseConnection() {

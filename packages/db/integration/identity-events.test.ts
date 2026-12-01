@@ -4,10 +4,15 @@ import { afterAll, describe, expect, it } from 'vitest'
 import {
   applyIdentityEvent,
   closeDatabaseConnection,
+  completeTurnFeedback,
   createPracticeSession,
   db,
   ensureApplicationUser,
+  getTurnFeedbackForIdentity,
+  getTurnFeedbackInput,
+  markTurnFeedbackProcessing,
   persistFinalTurn,
+  requestTurnFeedback,
   schema,
 } from '../src/index.js'
 
@@ -121,5 +126,30 @@ describe('identity webhook inbox', () => {
 
     expect(retryTurn.transcript).toBe(firstTurn.transcript)
     expect(tutorTurn.position).toBe(firstTurn.position + 1)
+
+    await requestTurnFeedback(firstTurn.id)
+    const processing = await markTurnFeedbackProcessing(firstTurn.id)
+    expect(processing?.attempts).toBe(1)
+    expect(await getTurnFeedbackInput(firstTurn.id)).toMatchObject({
+      transcript: firstTurn.transcript,
+      scenario: 'work_meeting',
+    })
+    await completeTurnFeedback(
+      firstTurn.id,
+      {
+        scores: { fluency: 7, grammar: 7.5, vocabulary: 7, pronunciation: null },
+        originalSentence: firstTurn.transcript,
+        correctedSentence: firstTurn.transcript,
+        originalMarkup: [{ text: firstTurn.transcript, kind: 'unchanged' }],
+        correctedMarkup: [{ text: firstTurn.transcript, kind: 'unchanged' }],
+        explanations: [],
+        encouragement: 'Clear and direct.',
+      },
+      'test-model',
+    )
+    await expect(getTurnFeedbackForIdentity(firstTurn.id, sessionClerkId)).resolves.toMatchObject({
+      status: 'ready',
+      fluencyScore: 7,
+    })
   })
 })
