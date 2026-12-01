@@ -1,0 +1,98 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        default: staging
+        type: choice
+        options: [staging, production]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  images:
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        service: [web, realtime]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require a committed dependency lockfile
+        run: test -f pnpm-lock.yaml
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-south-1
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push immutable image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+          SERVICE: ${{ matrix.service }}
+          NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+        run: |
+          BUILD_ARGS=()
+          if [ "${SERVICE}" = "web" ]; then
+            test -n "${NEXT_PUBLIC_APP_URL}"
+            test -n "${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}"
+            BUILD_ARGS+=(--build-arg "NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}")
+            BUILD_ARGS+=(--build-arg "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}")
+          fi
+          docker build "${BUILD_ARGS[@]}" -f "apps/${SERVICE}/Dockerfile" -t "${REGISTRY}/avela-${SERVICE}:${IMAGE_TAG}" .
+          docker push "${REGISTRY}/avela-${SERVICE}:${IMAGE_TAG}"
+      - name: Register image artifact
+        env:
+          SERVICE: ${{ matrix.service }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: printf '%s' "${IMAGE_TAG}" > "${SERVICE}-image-tag.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.service }}-image
+          path: ${{ matrix.service }}-image-tag.txt
+
+  release:
+    needs: images
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-image'
+          merge-multiple: true
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-south-1
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Register immutable task revisions and deploy
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          for SERVICE in web realtime; do
+            IMAGE_TAG=$(cat "${SERVICE}-image-tag.txt")
+            FAMILY="avela-${ENVIRONMENT}-${SERVICE}"
+            aws ecs describe-task-definition --task-definition "${FAMILY}" --query taskDefinition > current-task.json
+            jq --arg image "${REGISTRY}/avela-${SERVICE}:${IMAGE_TAG}" \
+              '.containerDefinitions[0].image = $image | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)' \
+              current-task.json > next-task.json
+            TASK_DEFINITION=$(aws ecs register-task-definition --cli-input-json file://next-task.json --query taskDefinition.taskDefinitionArn --output text)
+            aws ecs update-service --cluster "avela-${ENVIRONMENT}" --service "${FAMILY}" --task-definition "${TASK_DEFINITION}"
+          done
+          aws ecs wait services-stable --cluster "avela-${ENVIRONMENT}" --services "avela-${ENVIRONMENT}-web" "avela-${ENVIRONMENT}-realtime"
