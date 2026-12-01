@@ -39,6 +39,12 @@ variable "enable_services" {
   default     = false
 }
 
+variable "scale_profile_approved" {
+  type        = bool
+  description = "Explicit cost/architecture approval gate for any paid scale-profile services"
+  default     = false
+}
+
 variable "image_tag" {
   type        = string
   description = "Immutable bootstrap image tag; normal releases register a new task revision"

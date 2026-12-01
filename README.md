@@ -16,6 +16,8 @@ pnpm dev
 
 The web app runs at `http://localhost:3000`; the realtime service health endpoint runs at `http://localhost:4000/health`.
 
+The initial production profile is documented in [deploy/lean](deploy/lean/README.md). It uses one small host for the stateless containers and external managed data services. The larger ECS/Fargate design is intentionally deferred until measured load or availability requires it.
+
 ## Commands
 
 - `pnpm build` — production builds for every workspace

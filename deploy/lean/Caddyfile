@@ -1,0 +1,21 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	@realtime path /realtime /realtime/*
+	reverse_proxy @realtime realtime:4000
+	reverse_proxy web:3000
+
+	log {
+		output stdout
+		format json
+	}
+}

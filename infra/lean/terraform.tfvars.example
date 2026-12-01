@@ -1,0 +1,2 @@
+key_pair_name = "avela-production"
+admin_cidrs   = ["203.0.113.10/32"]

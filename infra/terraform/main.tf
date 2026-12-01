@@ -2,6 +2,15 @@ data "aws_availability_zones" "available" {
   state = "available"
 }
 
+resource "terraform_data" "scale_profile_guard" {
+  lifecycle {
+    precondition {
+      condition     = (!var.enable_services && !var.enable_data_services) || var.scale_profile_approved
+      error_message = "The deferred scale profile needs scale_profile_approved=true after a new architecture and cost review."
+    }
+  }
+}
+
 locals {
   name = "${var.project}-${var.environment}"
   azs  = slice(data.aws_availability_zones.available.names, 0, 2)
@@ -443,7 +452,7 @@ resource "aws_ecs_task_definition" "service" {
       }
     }
     healthCheck = {
-      command     = ["CMD-SHELL", each.key == "web" ? "wget -q --spider http://localhost:3000/api/health || exit 1" : "wget -q --spider http://localhost:4000/health || exit 1"]
+      command     = ["CMD-SHELL", each.key == "web" ? "wget -q --spider http://127.0.0.1:3000/api/health || exit 1" : "wget -q --spider http://127.0.0.1:4000/health || exit 1"]
       interval    = 30
       timeout     = 5
       retries     = 3

@@ -35,8 +35,8 @@ flowchart LR
   RT --> ASR[Streaming ASR adapter]
   RT --> LLM[Conversation adapter]
   RT --> TTS[Streaming TTS adapter]
-  RT --> SQS[(Durable queue)]
-  SQS --> Workers[Feedback / pronunciation / report workers]
+  RT --> Queue[(Durable queue)]
+  Queue --> Workers[Feedback / pronunciation / report workers]
   Workers --> PG
   Workers --> S3[(Encrypted audio objects)]
   Workers --> Pron[Pronunciation adapter]
@@ -47,11 +47,15 @@ flowchart LR
 
 **Frontend:** Next.js App Router, strict TypeScript, Tailwind, shadcn/ui, next-intl, Clerk, and a PWA shell. Clerk is the identity and session source of truth; PostgreSQL stores only application-owned learner data linked by an external identity ID. Public marketing pages are server rendered and SEO-focused. Audio capture, playback, and transcript interaction are isolated client components. WCAG AA, keyboard use, captions, reduced motion, and mobile-first layouts are release gates.
 
-**Realtime:** A separate Node/TypeScript service, deployed independently on ECS/Fargate. Begin with binary WebSocket audio plus JSON control events. Benchmark iOS Safari, network handoffs, and time to first audio; adopt WebRTC only if the evidence warrants a transport change. Audio is captured with browser-supported APIs and resampled/encoded only as needed by the selected provider. The service authenticates a short-lived session token, never trusts client-reported usage, and does not hold durable state locally.
+**Realtime:** A separate Node/TypeScript service and container, initially co-hosted with the web container but deployable independently when concurrency requires it. Begin with binary WebSocket audio plus JSON control events. Benchmark iOS Safari, network handoffs, and time to first audio; adopt WebRTC only if the evidence warrants a transport change. Audio is captured with browser-supported APIs and resampled/encoded only as needed by the selected provider. The service authenticates a short-lived session token, never trusts client-reported usage, and does not hold durable state locally.
 
-**Data and jobs:** PostgreSQL is the source of truth; Drizzle owns migrations and query types. Redis holds short-lived session checkpoints, reconnect cursors, rate-limit counters, feature-flag snapshots, and minute/token reservations. SQS and dead-letter queues handle scoring retries, exercise generation, reports, email, export/deletion, and archival. S3-compatible storage holds encrypted audio with short-lived access URLs. An outbox table makes DB writes and job publication recoverable.
+**Data and jobs:** PostgreSQL is the source of truth; Drizzle owns migrations and query types. Redis holds short-lived session checkpoints, reconnect cursors, rate-limit counters, feature-flag snapshots, and minute/token reservations. A durable queue with retries and a dead-letter facility handles scoring, exercises, reports, email, export/deletion, and archival; the lean profile uses an HTTP queue and the scale profile uses SQS. S3-compatible storage holds encrypted audio with short-lived access URLs. An outbox table makes DB writes and job publication recoverable.
 
-**Infrastructure:** Docker images, Terraform, GitHub Actions, ECS/Fargate across at least two AZs, managed PostgreSQL with PITR, managed Redis, SQS, S3, CDN, secrets manager, and WAF. A production launch needs restore tests, blue/green deployment, autoscaling, and region-specific provider checks. PgBouncer and read replicas are planned for connection and read pressure; add them when measured. Stateless service boundaries allow horizontal scaling.
+**Launch infrastructure (default through the first 10,000 registered learners):** One small Mumbai host runs only the Caddy TLS proxy, Next.js container, and realtime container. PostgreSQL, Redis, the durable HTTP queue, Clerk, and S3-compatible object storage are external managed services. The host contains no durable learner data and can be rebuilt from Terraform plus the deployment manifest. Immutable images, health-checked rollback, encrypted provider connections, daily database backups, provider-side object lifecycle rules, and hard spend limits are mandatory. A single host is an accepted early-stage availability tradeoff, not a high-availability claim.
+
+**Scale infrastructure (deferred):** The existing ECS/Fargate, multi-AZ networking, managed PostgreSQL, managed Redis, SQS, S3, CDN, secrets manager, WAF, autoscaling, and blue/green design remains the migration target. PgBouncer, read replicas, partitioning, and multiple realtime replicas are introduced only in response to measured connection, storage, or concurrency pressure. The service and adapter boundaries remain unchanged, so the lean profile does not require an application rewrite.
+
+Move off the lean profile when load tests or production telemetry show sustained host CPU above 60%, memory above 75%, p95 event-loop delay above 50 ms, p95 voice latency approaching its SLO, more than 50 concurrent voice sessions, or an availability requirement that a single host cannot satisfy. These are review triggers, not promises that one host supports exactly 50 sessions.
 
 ### Realtime protocol and session lifecycle
 
@@ -132,9 +136,9 @@ ASR and TTS rates use [Deepgram's published price list](https://deepgram.com/pri
 
 - **Core SLOs:** completed session rate, time to first tutor audio, transcript finalization lag, reconnect success, and feedback completion delay. Define numeric p95/p99 targets from Phase 3 benchmarks and alert on error-budget burn.
 - **Overload:** stop nonessential reports and exercise jobs first, queue feedback, use fallback providers or shorter tutor replies, then show a recoverable voice-unavailable state. Never silently continue billing minutes while audio is broken.
-- **Capacity:** per-user and per-IP limits; daily minute/token/cost ledger with atomic reservations; provider concurrency caps; autoscaling on active sessions, CPU, and queue age; load-test to 10× forecast peak before launch. Publish measured bottlenecks and hard limits.
+- **Capacity:** per-user and per-IP limits; daily minute/token/cost ledger with atomic reservations; provider concurrency caps; alert and migrate when lean-profile thresholds are crossed; autoscale the later profile on active sessions, CPU, and queue age. Load-test to 10× forecast peak before launch and publish measured bottlenecks and hard limits.
 - **Observability:** OpenTelemetry traces across web, realtime, queue, and providers; structured logs without sensitive content; Sentry for client/server errors; Grafana or equivalent dashboards for SLOs, costs, and provider health. Trace IDs link a session without exposing content.
-- **Recovery:** multi-AZ services, managed DB PITR, tested backups/restores, queue dead-letter replay, idempotent workers, deployment rollback, and a provider-failure drill. Set RPO/RTO only after restore tests.
+- **Recovery:** the launch profile accepts a replaceable single compute host but requires managed database restore capability, tested backups/restores, queue dead-letter replay, idempotent workers, deployment rollback, and a provider-failure drill. Multi-AZ compute becomes mandatory when the availability target justifies the scale profile. Set RPO/RTO only after restore tests.
 - **Quality gates:** strict TypeScript, lint, accessibility checks, scoring/parser unit tests, session lifecycle integration tests, Playwright core-loop tests including microphone permission errors, Safari/iOS manual/device tests, and k6 load tests. Use synthetic audio and provider stubs in CI; separate contracted-provider smoke tests.
 
 ## 7. Security and privacy
@@ -166,12 +170,12 @@ The Act and final Rules have phased commencement, so the launch checklist must r
 
 1. India-first, 15+ with verified guardian consent for Indian users under 18.
 2. Separate Next.js app and stateless realtime TypeScript service; WebSocket first, benchmark before transport lock.
-3. PostgreSQL/Drizzle, Redis, SQS, encrypted object storage, ECS/Fargate, Terraform.
+3. PostgreSQL/Drizzle, Redis, a durable HTTP queue, and encrypted object storage; one Mumbai host initially, with ECS/Fargate and SQS retained as the measured scale-up path.
 4. Provider adapters with measured selection; no hard dependency on a single ASR/LLM/TTS vendor.
 5. Polar as a **provisional** billing target, with India checkout and Stripe-dependency acceptance unresolved; Dodo held pending the current investigation and legal review.
 6. Consent-based audio retention with default 30 days, plus user export and deletion.
 
-No Phase 2 implementation or architecture change should proceed until these decisions are reviewed. Exact provider commitments, payment method, free cap, prices, and SLO numbers depend on validation in later phases.
+The owner approved the lean launch profile on 2026-12-01. Exact AI provider commitments, payment method, free cap, prices, and SLO numbers still depend on validation in later phases.
 
 ## 10. Delivery plan
 

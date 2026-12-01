@@ -1,4 +1,4 @@
-name: Deploy
+name: Deploy scale profile
 
 on:
   workflow_dispatch:
@@ -15,7 +15,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: deploy-${{ inputs.environment }}
+  group: deploy-scale-${{ inputs.environment }}
   cancel-in-progress: false
 
 jobs:

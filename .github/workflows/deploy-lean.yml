@@ -1,0 +1,139 @@
+name: Deploy lean production
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: deploy-lean-production
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  images:
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        service: [web, realtime]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push immutable image
+        env:
+          SERVICE: ${{ matrix.service }}
+          NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          IMAGE="${REGISTRY}/${OWNER}/avela-${SERVICE}:${GITHUB_SHA}"
+          BUILD_ARGS=()
+          if [ "${SERVICE}" = "web" ]; then
+            test -n "${NEXT_PUBLIC_APP_URL}"
+            test -n "${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}"
+            BUILD_ARGS+=(--build-arg "NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}")
+            BUILD_ARGS+=(--build-arg "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}")
+          fi
+          docker build "${BUILD_ARGS[@]}" -f "apps/${SERVICE}/Dockerfile" -t "${IMAGE}" .
+          docker push "${IMAGE}"
+
+  release:
+    needs: images
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure verified SSH access
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${SSH_PRIVATE_KEY}" > ~/.ssh/id_ed25519
+          printf '%s\n' "${SSH_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+      - name: Prepare immutable release manifest
+        env:
+          APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
+        run: |
+          set -euo pipefail
+          test -n "${APP_DOMAIN}"
+          test -n "${ACME_EMAIL}"
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          {
+            printf 'APP_DOMAIN=%s\n' "${APP_DOMAIN}"
+            printf 'ACME_EMAIL=%s\n' "${ACME_EMAIL}"
+            printf 'IMAGE_TAG=%s\n' "${GITHUB_SHA}"
+            printf 'WEB_IMAGE=%s/%s/avela-web:%s\n' "${REGISTRY}" "${OWNER}" "${GITHUB_SHA}"
+            printf 'REALTIME_IMAGE=%s/%s/avela-realtime:%s\n' "${REGISTRY}" "${OWNER}" "${GITHUB_SHA}"
+          } > next-release.env
+      - name: Upload deployment definition
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh "${DEPLOY_USER}@${DEPLOY_HOST}" 'install -d -m 750 /opt/avela'
+          scp deploy/lean/compose.yaml deploy/lean/Caddyfile next-release.env "${DEPLOY_USER}@${DEPLOY_HOST}:/opt/avela/"
+      - name: Authenticate host to container registry
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          GHCR_READ_USERNAME: ${{ secrets.GHCR_READ_USERNAME }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GHCR_READ_TOKEN}" | ssh "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "docker login ghcr.io --username '${GHCR_READ_USERNAME}' --password-stdin"
+      - name: Deploy with health-check rollback
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh "${DEPLOY_USER}@${DEPLOY_HOST}" 'bash -se' <<'REMOTE'
+            set -euo pipefail
+            cd /opt/avela
+            test -s runtime.env
+            test -s next-release.env
+            if [ -f release.env ]; then cp release.env previous-release.env; fi
+            mv next-release.env release.env
+            chmod 600 runtime.env release.env
+            docker compose --env-file release.env config --quiet
+            docker compose --env-file release.env pull
+            docker compose --env-file release.env up -d --remove-orphans
+            set -a
+            . ./release.env
+            set +a
+            healthy=false
+            for attempt in $(seq 1 24); do
+              if curl --fail --silent --show-error --max-time 10 "https://${APP_DOMAIN}/api/health" >/dev/null; then
+                healthy=true
+                break
+              fi
+              sleep 5
+            done
+            if [ "${healthy}" != true ]; then
+              docker compose --env-file release.env ps
+              if [ -f previous-release.env ]; then
+                mv previous-release.env release.env
+                docker compose --env-file release.env up -d --remove-orphans
+              fi
+              exit 1
+            fi
+            docker image prune --force --filter 'until=168h'
+          REMOTE

@@ -13,4 +13,5 @@ coverage/
 .terraform/
 *.tfstate
 *.tfstate.*
+infra/lean/terraform.tfvars
 crash.log
