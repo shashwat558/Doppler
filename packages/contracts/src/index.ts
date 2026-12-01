@@ -48,6 +48,15 @@ export const practiceSessionResponseSchema = z.object({
 
 export type PracticeSessionResponse = z.infer<typeof practiceSessionResponseSchema>
 
+export const realtimeTokenClaimsSchema = z.object({
+  sub: z.uuid(),
+  clerkId: z.string().min(1),
+  sessionId: z.uuid(),
+  locale: localeSchema,
+})
+
+export type RealtimeTokenClaims = z.infer<typeof realtimeTokenClaimsSchema>
+
 export const audioFormatSchema = z.object({
   encoding: z.literal('linear16'),
   sampleRate: z.literal(16_000),
