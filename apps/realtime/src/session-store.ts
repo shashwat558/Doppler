@@ -10,6 +10,7 @@ export type UnsequencedServerEvent = RealtimeServerEvent extends infer Event
 export interface SessionEventStore {
   append(sessionId: string, event: UnsequencedServerEvent): Promise<RealtimeServerEvent>
   replayAfter(sessionId: string, sequence: number): Promise<RealtimeServerEvent[]>
+  isReady(): Promise<boolean>
   close(): Promise<void>
 }
 
@@ -29,6 +30,10 @@ export class MemorySessionEventStore implements SessionEventStore {
 
   async replayAfter(sessionId: string, sequence: number) {
     return (this.sessions.get(sessionId) ?? []).filter((event) => event.sequence > sequence)
+  }
+
+  async isReady() {
+    return true
   }
 
   async close() {}
@@ -81,6 +86,15 @@ export class RedisSessionEventStore implements SessionEventStore {
     return encoded
       .map((event) => JSON.parse(event) as RealtimeServerEvent)
       .filter((event) => event.sequence > sequence)
+  }
+
+  async isReady() {
+    try {
+      if (this.redis.status === 'wait') await this.redis.connect()
+      return (await this.redis.ping()) === 'PONG'
+    } catch {
+      return false
+    }
   }
 
   async close() {

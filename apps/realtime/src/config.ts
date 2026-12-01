@@ -18,12 +18,21 @@ const configSchema = z.object({
   ASR_STREAM_URL: z.url().optional(),
   ASR_API_KEY: z.string().min(1).optional(),
   ASR_MODEL: z.string().min(1).optional(),
+  ASR_FALLBACK_STREAM_URL: z.url().optional(),
+  ASR_FALLBACK_API_KEY: z.string().min(1).optional(),
+  ASR_FALLBACK_MODEL: z.string().min(1).optional(),
   LLM_BASE_URL: z.url().optional(),
   LLM_API_KEY: z.string().min(1).optional(),
   LLM_MODEL: z.string().min(1).optional(),
+  LLM_FALLBACK_BASE_URL: z.url().optional(),
+  LLM_FALLBACK_API_KEY: z.string().min(1).optional(),
+  LLM_FALLBACK_MODEL: z.string().min(1).optional(),
   TTS_URL: z.url().optional(),
   TTS_API_KEY: z.string().min(1).optional(),
   TTS_MODEL: z.string().min(1).optional(),
+  TTS_FALLBACK_URL: z.url().optional(),
+  TTS_FALLBACK_API_KEY: z.string().min(1).optional(),
+  TTS_FALLBACK_MODEL: z.string().min(1).optional(),
 })
 
 export type RealtimeConfig = z.infer<typeof configSchema> & { SESSION_STORE: 'memory' | 'redis' }
@@ -40,6 +49,19 @@ export function readConfig(environment: NodeJS.ProcessEnv = process.env): Realti
       config.TTS_PROVIDER === 'mock'
     ) {
       throw new Error('Production requires configured streaming providers')
+    }
+    if (
+      !config.ASR_FALLBACK_STREAM_URL ||
+      !config.ASR_FALLBACK_API_KEY ||
+      !config.ASR_FALLBACK_MODEL ||
+      !config.LLM_FALLBACK_BASE_URL ||
+      !config.LLM_FALLBACK_API_KEY ||
+      !config.LLM_FALLBACK_MODEL ||
+      !config.TTS_FALLBACK_URL ||
+      !config.TTS_FALLBACK_API_KEY ||
+      !config.TTS_FALLBACK_MODEL
+    ) {
+      throw new Error('Production requires configured fallback providers')
     }
   }
   if (

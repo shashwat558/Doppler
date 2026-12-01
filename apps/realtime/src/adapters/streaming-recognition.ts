@@ -92,7 +92,13 @@ export class StreamingRecognitionAdapter implements RecognitionAdapter {
 
     socket.on('message', (data, isBinary) => {
       if (isBinary) return
-      const parsed = recognitionMessageSchema.safeParse(JSON.parse(data.toString()))
+      let message: unknown
+      try {
+        message = JSON.parse(data.toString())
+      } catch {
+        return
+      }
+      const parsed = recognitionMessageSchema.safeParse(message)
       if (!parsed.success) return
       requestId = parsed.data.request_id ?? parsed.data.metadata?.request_id ?? requestId
       const transcript = parsed.data.channel?.alternatives[0]?.transcript.trim()

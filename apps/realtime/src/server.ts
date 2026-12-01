@@ -15,6 +15,11 @@ import {
   MockSpeechSynthesisAdapter,
 } from './adapters/mock.js'
 import { CompatibleConversationAdapter } from './adapters/compatible-conversation.js'
+import {
+  FailoverConversationAdapter,
+  FailoverRecognitionAdapter,
+  FailoverSpeechSynthesisAdapter,
+} from './adapters/failover.js'
 import { StreamingRecognitionAdapter } from './adapters/streaming-recognition.js'
 import { StreamingSpeechAdapter } from './adapters/streaming-speech.js'
 import type {
@@ -52,7 +57,7 @@ export interface ServerDependencies {
 }
 
 function defaultDependencies(config: RealtimeConfig): ServerDependencies {
-  const recognition =
+  const primaryRecognition =
     config.ASR_PROVIDER === 'mock'
       ? new MockRecognitionAdapter(config.MOCK_ASR_TRANSCRIPT)
       : new StreamingRecognitionAdapter({
@@ -60,7 +65,18 @@ function defaultDependencies(config: RealtimeConfig): ServerDependencies {
           apiKey: required(config.ASR_API_KEY, 'ASR_API_KEY'),
           model: required(config.ASR_MODEL, 'ASR_MODEL'),
         })
-  const conversation =
+  const recognition = config.ASR_FALLBACK_STREAM_URL
+    ? new FailoverRecognitionAdapter(
+        primaryRecognition,
+        new StreamingRecognitionAdapter({
+          url: config.ASR_FALLBACK_STREAM_URL,
+          apiKey: required(config.ASR_FALLBACK_API_KEY, 'ASR_FALLBACK_API_KEY'),
+          model: required(config.ASR_FALLBACK_MODEL, 'ASR_FALLBACK_MODEL'),
+        }),
+      )
+    : primaryRecognition
+
+  const primaryConversation =
     config.LLM_PROVIDER === 'mock'
       ? new MockConversationAdapter()
       : new CompatibleConversationAdapter({
@@ -68,7 +84,18 @@ function defaultDependencies(config: RealtimeConfig): ServerDependencies {
           apiKey: required(config.LLM_API_KEY, 'LLM_API_KEY'),
           model: required(config.LLM_MODEL, 'LLM_MODEL'),
         })
-  const speech =
+  const conversation = config.LLM_FALLBACK_BASE_URL
+    ? new FailoverConversationAdapter(
+        primaryConversation,
+        new CompatibleConversationAdapter({
+          baseUrl: config.LLM_FALLBACK_BASE_URL,
+          apiKey: required(config.LLM_FALLBACK_API_KEY, 'LLM_FALLBACK_API_KEY'),
+          model: required(config.LLM_FALLBACK_MODEL, 'LLM_FALLBACK_MODEL'),
+        }),
+      )
+    : primaryConversation
+
+  const primarySpeech =
     config.TTS_PROVIDER === 'mock'
       ? new MockSpeechSynthesisAdapter()
       : new StreamingSpeechAdapter({
@@ -76,6 +103,16 @@ function defaultDependencies(config: RealtimeConfig): ServerDependencies {
           apiKey: required(config.TTS_API_KEY, 'TTS_API_KEY'),
           model: required(config.TTS_MODEL, 'TTS_MODEL'),
         })
+  const speech = config.TTS_FALLBACK_URL
+    ? new FailoverSpeechSynthesisAdapter(
+        primarySpeech,
+        new StreamingSpeechAdapter({
+          url: config.TTS_FALLBACK_URL,
+          apiKey: required(config.TTS_FALLBACK_API_KEY, 'TTS_FALLBACK_API_KEY'),
+          model: required(config.TTS_FALLBACK_MODEL, 'TTS_FALLBACK_MODEL'),
+        }),
+      )
+    : primarySpeech
 
   return {
     eventStore:
@@ -121,7 +158,11 @@ export function buildServer(
   })
 
   server.get('/ready', async (_request, reply) => {
-    return reply.header('Cache-Control', 'no-store').send({ ready: true })
+    const ready = await dependencies.eventStore.isReady()
+    return reply
+      .code(ready ? 200 : 503)
+      .header('Cache-Control', 'no-store')
+      .send({ ready })
   })
 
   server.register(async (routes) => {
@@ -378,7 +419,7 @@ export function buildServer(
             tutorTurnId,
           })
         }
-      if (turnAbortController === generationController) turnAbortController = undefined
+        if (turnAbortController === generationController) turnAbortController = undefined
       }
 
       const handleMessage = async (message: RealtimeClientMessage) => {
@@ -392,11 +433,11 @@ export function buildServer(
           case 'audio.start':
             return handleAudioStart(message)
           case 'audio.stop':
-          void handleAudioStop(message).catch(async (error) => {
-            server.log.error({ error, sessionId }, 'turn processing failed')
-            await sendError('internal_error', 'The turn hit an unexpected error.', true)
-          })
-          return
+            void handleAudioStop(message).catch(async (error) => {
+              server.log.error({ error, sessionId }, 'turn processing failed')
+              await sendError('internal_error', 'The turn hit an unexpected error.', true)
+            })
+            return
           case 'tutor.interrupt':
             turnAbortController?.abort(new Error('Tutor response interrupted'))
             return

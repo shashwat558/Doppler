@@ -111,6 +111,16 @@ describe('realtime service', () => {
         SESSION_STORE: 'memory',
       }),
     ).toThrow('durable session store')
+    expect(() =>
+      readConfig({
+        NODE_ENV: 'production',
+        REALTIME_TOKEN_SECRET: secret,
+        SESSION_STORE: 'redis',
+        ASR_PROVIDER: 'streaming',
+        LLM_PROVIDER: 'compatible',
+        TTS_PROVIDER: 'streaming',
+      }),
+    ).toThrow('fallback providers')
   })
 
   it('streams an authenticated turn and resumes ordered events', async () => {

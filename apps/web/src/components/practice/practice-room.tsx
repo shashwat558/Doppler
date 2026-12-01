@@ -34,6 +34,12 @@ class PcmPlayer {
   private context?: AudioContext
   private nextStartTime = 0
   private queue = Promise.resolve()
+  private readonly sources = new Set<AudioBufferSourceNode>()
+
+  async unlock() {
+    this.context ??= new AudioContext()
+    await this.context.resume()
+  }
 
   enqueue(bytes: ArrayBuffer, sampleRate: number) {
     this.queue = this.queue.then(async () => {
@@ -48,6 +54,8 @@ class PcmPlayer {
         channel[index] = (samples[index] ?? 0) / 0x8000
       }
       const source = this.context.createBufferSource()
+      this.sources.add(source)
+      source.onended = () => this.sources.delete(source)
       source.buffer = audioBuffer
       source.connect(this.context.destination)
       const startAt = Math.max(this.context.currentTime + 0.02, this.nextStartTime)
@@ -57,14 +65,29 @@ class PcmPlayer {
   }
 
   interrupt() {
-    this.nextStartTime = 0
+    for (const source of this.sources) {
+      try {
+        source.stop()
+      } catch {
+        // The source may already have ended between scheduling and interruption.
+      }
+    }
+    this.sources.clear()
+    this.nextStartTime = this.context?.currentTime ?? 0
+  }
+
+  close() {
+    this.interrupt()
     void this.context?.close()
     this.context = undefined
   }
 }
 
-async function createMicrophoneCapture(stream: MediaStream, onAudio: (audio: ArrayBuffer) => void) {
-  const context = new AudioContext()
+async function createMicrophoneCapture(
+  context: AudioContext,
+  stream: MediaStream,
+  onAudio: (audio: ArrayBuffer) => void,
+) {
   await context.audioWorklet.addModule('/pcm-capture-worklet.js')
   const source = context.createMediaStreamSource(stream)
   const worklet = new AudioWorkletNode(context, 'pcm-capture')
@@ -238,7 +261,7 @@ export function PracticeRoom() {
     streamRef.current = null
     await captureRef.current?.close()
     captureRef.current = null
-    playerRef.current.interrupt()
+    playerRef.current.close()
   }, [])
 
   useEffect(
@@ -258,18 +281,22 @@ export function PracticeRoom() {
     setNotice(undefined)
     setRoomState('connecting')
     intentionalCloseRef.current = false
+    let captureContext: AudioContext | undefined
     try {
+      captureContext = new AudioContext()
+      await playerRef.current.unlock()
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
       })
       streamRef.current = stream
-      captureRef.current = await createMicrophoneCapture(stream, (audio) => {
+      captureRef.current = await createMicrophoneCapture(captureContext, stream, (audio) => {
         if (recordingRef.current && socketRef.current?.readyState === WebSocket.OPEN) {
           socketRef.current.send(audio)
         }
       })
       await connect()
     } catch {
+      await captureContext?.close()
       await stopResources()
       setNotice(t('microphoneError'))
       setRoomState('error')
