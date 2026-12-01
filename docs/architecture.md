@@ -1,7 +1,7 @@
 # Avela — product and system architecture (Phase 1)
 
-Status: **proposed for owner review**  
-Date: 2026-12-01  
+Status: **approved for implementation**
+Date: 2026-12-01
 Tutor persona: **Mira** (working name; brand and trademark clearance required before launch)
 
 ## 1. Product contract
@@ -45,7 +45,7 @@ flowchart LR
   Webhook --> PG
 ```
 
-**Frontend:** Next.js App Router, strict TypeScript, Tailwind, shadcn/ui, next-intl, Auth.js, and a PWA shell. Public marketing pages are server rendered and SEO-focused. Audio capture, playback, and transcript interaction are isolated client components. WCAG AA, keyboard use, captions, reduced motion, and mobile-first layouts are release gates.
+**Frontend:** Next.js App Router, strict TypeScript, Tailwind, shadcn/ui, next-intl, Clerk, and a PWA shell. Clerk is the identity and session source of truth; PostgreSQL stores only application-owned learner data linked by an external identity ID. Public marketing pages are server rendered and SEO-focused. Audio capture, playback, and transcript interaction are isolated client components. WCAG AA, keyboard use, captions, reduced motion, and mobile-first layouts are release gates.
 
 **Realtime:** A separate Node/TypeScript service, deployed independently on ECS/Fargate. Begin with binary WebSocket audio plus JSON control events. Benchmark iOS Safari, network handoffs, and time to first audio; adopt WebRTC only if the evidence warrants a transport change. Audio is captured with browser-supported APIs and resampled/encoded only as needed by the selected provider. The service authenticates a short-lived session token, never trusts client-reported usage, and does not hold durable state locally.
 
@@ -70,24 +70,24 @@ Measure **end of learner speech → first audible tutor sample** separately from
 
 All IDs are UUID/ULID; timestamps are UTC. All tables with learner data have `user_id` or an explicit join path and deletion policy. Text and audio may contain sensitive personal data.
 
-| Entity | Essential fields | Main index / constraint |
-| --- | --- | --- |
-| `users`, `auth_accounts` | locale, country, age band, created/deleted dates | unique external auth identity |
-| `guardian_consents` | child user, guardian identity/verification reference, policy version, granted/revoked dates | unique active consent per child/purpose |
-| `learning_profiles` | goals, native language, level, plan version | unique user |
-| `learning_plans`, `scenarios` | plan steps, exercise targets; scenario key, difficulty, locale | user + created date; scenario key |
-| `sessions` | user, scenario, status, start/end, usage, consent snapshot, resume checkpoint | user + start date; idempotency key |
-| `turns` (time-partitioned) | session, speaker, order, transcript final, ASR confidence, timing, provider/model versions | unique session + order; session + time |
-| `transcript_revisions` | turn, revision number, text, confidence, timestamps | unique turn + revision |
-| `feedback` | turn, rubric version, four scores, confidence, state, structured explanations | unique turn + rubric version |
-| `correction_spans`, `error_occurrences` | original/corrected offsets, category, explanation, severity | turn; user + category + time |
-| `pronunciation_attempts` | turn, reference text, attempt number, word/phoneme results, audio ref | turn + attempt |
-| `audio_objects` | owner, session/turn, object key, consent purpose, retention/deletion dates | user + created date; unique object key |
-| `exercise_assignments`, `progress_snapshots` | source errors, exercise state; daily/weekly scores | user + state; user + period |
-| `usage_ledger`, `quota_reservations` | minute/token amounts, provider cost, day, status | unique idempotency key; user + day |
-| `plans`, `subscriptions`, `entitlements` | country/currency, provider IDs, period, state, rights | unique provider subscription ID; user + active period |
-| `payment_events`, `outbox_events` | provider event ID, verified payload hash, processing state; job payload | unique provider + event ID; pending index |
-| `data_requests`, `audit_events` | export/deletion workflow; actor, action, metadata | user + created date |
+| Entity                                       | Essential fields                                                                            | Main index / constraint                               |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `users`                                      | Clerk identity ID, locale, country, age band, consent state, created/deleted dates          | unique Clerk identity ID                              |
+| `guardian_consents`                          | child user, guardian identity/verification reference, policy version, granted/revoked dates | unique active consent per child/purpose               |
+| `learning_profiles`                          | goals, native language, level, plan version                                                 | unique user                                           |
+| `learning_plans`, `scenarios`                | plan steps, exercise targets; scenario key, difficulty, locale                              | user + created date; scenario key                     |
+| `sessions`                                   | user, scenario, status, start/end, usage, consent snapshot, resume checkpoint               | user + start date; idempotency key                    |
+| `turns` (time-partitioned)                   | session, speaker, order, transcript final, ASR confidence, timing, provider/model versions  | unique session + order; session + time                |
+| `transcript_revisions`                       | turn, revision number, text, confidence, timestamps                                         | unique turn + revision                                |
+| `feedback`                                   | turn, rubric version, four scores, confidence, state, structured explanations               | unique turn + rubric version                          |
+| `correction_spans`, `error_occurrences`      | original/corrected offsets, category, explanation, severity                                 | turn; user + category + time                          |
+| `pronunciation_attempts`                     | turn, reference text, attempt number, word/phoneme results, audio ref                       | turn + attempt                                        |
+| `audio_objects`                              | owner, session/turn, object key, consent purpose, retention/deletion dates                  | user + created date; unique object key                |
+| `exercise_assignments`, `progress_snapshots` | source errors, exercise state; daily/weekly scores                                          | user + state; user + period                           |
+| `usage_ledger`, `quota_reservations`         | minute/token amounts, provider cost, day, status                                            | unique idempotency key; user + day                    |
+| `plans`, `subscriptions`, `entitlements`     | country/currency, provider IDs, period, state, rights                                       | unique provider subscription ID; user + active period |
+| `payment_events`, `outbox_events`            | provider event ID, verified payload hash, processing state; job payload                     | unique provider + event ID; pending index             |
+| `data_requests`, `audit_events`              | export/deletion workflow; actor, action, metadata                                           | user + created date                                   |
 
 Partition `turns`, `feedback`/score history, and high-volume events monthly after usage justifies it; design keys and queries for partition pruning from the first migration. Archive old partitions to encrypted storage under the retention policy. Do not put raw transcripts or audio in application logs or analytics. Cache only derived counters and short-lived context, never make Redis the sole copy of a completed turn.
 
@@ -95,13 +95,13 @@ Partition `turns`, `feedback`/score history, and high-volume events monthly afte
 
 Adapters return normalized data with provider/model version, latency, request ID, billable units, and confidence where available. Configure primary and fallback per region and feature. A per-provider kill switch and a per-feature flag can disable calls immediately. All calls have bounded deadlines, jittered retries only where safe, bulkheads/concurrency caps, and circuit breakers. Paid calls carry an internal idempotency key and usage reservation. Fallback use is recorded for cost and quality analysis.
 
-| Capability | Initial candidate | Fallback candidate | Validation before commitment |
-| --- | --- | --- | --- |
-| Streaming ASR | Deepgram Flux or Nova-3 | Azure Speech | Accent-group word error rate, partial stability, Indian latency, data terms |
-| Conversation + structured feedback | Low-latency text LLM behind a JSON-schema validator | Second model/vendor | Turn latency, correction accuracy, cost, schema compliance |
-| Streaming TTS | Deepgram Aura-2/Flux TTS | Azure Speech | First-chunk latency, voice quality, India network path |
-| Pronunciation | Azure Pronunciation Assessment | Second assessment provider or delayed human-readable retry guidance | Scripted word/phoneme coverage, accent fairness, cost |
-| Billing | Polar provisionally | Dodo only after legal/operational review; payment adapter permits another MoR | India merchant approval, INR, local methods, recurring checkout, payout and tax treatment |
+| Capability                         | Initial candidate                                   | Fallback candidate                                                            | Validation before commitment                                                              |
+| ---------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Streaming ASR                      | Deepgram Flux or Nova-3                             | Azure Speech                                                                  | Accent-group word error rate, partial stability, Indian latency, data terms               |
+| Conversation + structured feedback | Low-latency text LLM behind a JSON-schema validator | Second model/vendor                                                           | Turn latency, correction accuracy, cost, schema compliance                                |
+| Streaming TTS                      | Deepgram Aura-2/Flux TTS                            | Azure Speech                                                                  | First-chunk latency, voice quality, India network path                                    |
+| Pronunciation                      | Azure Pronunciation Assessment                      | Second assessment provider or delayed human-readable retry guidance           | Scripted word/phoneme coverage, accent fairness, cost                                     |
+| Billing                            | Polar provisionally                                 | Dodo only after legal/operational review; payment adapter permits another MoR | India merchant approval, INR, local methods, recurring checkout, payout and tax treatment |
 
 Provider names belong in infrastructure code and internal configuration only. User-facing copy and metadata use Avela and Mira. Conversation prompts, transcript/feedback schemas, and score rubrics are versioned. LLM output is untrusted: validate with Zod/JSON Schema, check span offsets against the transcript, constrain score ranges, and retry or queue on invalid output. No provider directly changes entitlements.
 
@@ -117,14 +117,14 @@ Start with a conservative **free daily minute cap** and a server-enforced per-us
 
 Illustrative one-minute model, in USD, before discounts and tax:
 
-| Component | Assumption | Estimated cost |
-| --- | --- | ---: |
-| ASR | 24 seconds of learner speech at $0.0065/audio minute | $0.0026 |
-| TTS | 500 tutor characters at $0.030/1,000 characters | $0.0150 |
-| Conversation + feedback LLM | Example planning allowance; must benchmark actual token counts and current model price | $0.003–$0.010 |
-| Pronunciation | Example planning allowance for one retry on some turns; obtain quote | $0.002–$0.010 |
-| Infrastructure, storage, queue, egress | Early planning allowance; load-dependent | $0.003–$0.010 |
-| **Illustrative total** | Excludes payment fees, support, retries, tax, and unused capacity | **$0.026–$0.048/min** |
+| Component                              | Assumption                                                                             |        Estimated cost |
+| -------------------------------------- | -------------------------------------------------------------------------------------- | --------------------: |
+| ASR                                    | 24 seconds of learner speech at $0.0065/audio minute                                   |               $0.0026 |
+| TTS                                    | 500 tutor characters at $0.030/1,000 characters                                        |               $0.0150 |
+| Conversation + feedback LLM            | Example planning allowance; must benchmark actual token counts and current model price |         $0.003–$0.010 |
+| Pronunciation                          | Example planning allowance for one retry on some turns; obtain quote                   |         $0.002–$0.010 |
+| Infrastructure, storage, queue, egress | Early planning allowance; load-dependent                                               |         $0.003–$0.010 |
+| **Illustrative total**                 | Excludes payment fees, support, retries, tax, and unused capacity                      | **$0.026–$0.048/min** |
 
 ASR and TTS rates use [Deepgram's published price list](https://deepgram.com/pricing), checked 2026-12-01. These are planning inputs, not contracted rates. Cost dashboards must use actual provider billable units and reconcile invoices. Before setting prices, model median and p95 minutes per payer, free-to-paid conversion, failed payment and refund rates, fallback traffic, and 10× burst headroom. With no budget yet, Phase 2–4 should run on minimal environments and sandbox/test credentials; production-grade infrastructure is designed here and provisioned in stages.
 
@@ -151,16 +151,16 @@ The Act and final Rules have phased commencement, so the launch checklist must r
 
 ## 9. Risks and decisions
 
-| Risk | Mitigation / decision gate |
-| --- | --- |
-| Accent-biased ASR or scoring | Evaluation set across Indian and other learner accents; human calibration; suppress low-confidence corrections; monitor score gaps |
-| Tutor hallucination or harmful feedback | Schema validation, narrow rubric, scenario safety rules, sampled human review, user report control |
-| Under-800 ms latency infeasible | Measure full path on India networks and iOS; overlap streaming; revise transport/provider only with benchmark evidence |
-| Provider outage or cost spike | Adapters, circuit breakers, fallback, quotas, hard provider caps, feature kill switches, asynchronous feedback |
-| Minor consent complexity | Guardian verification before data processing; legal review; country policy table; launch gate |
-| India payment availability | Polar checkout/merchant validation; Dodo legal review; no production billing until candidate passes |
-| Audio privacy and deletion | Opt-in retention, object ownership, lifecycle rules, deletion workflow, provider contract review |
-| Scale assumptions unknown | Instrument first cohorts, size from actual concurrency, load-test 10× forecast before launch |
+| Risk                                    | Mitigation / decision gate                                                                                                         |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Accent-biased ASR or scoring            | Evaluation set across Indian and other learner accents; human calibration; suppress low-confidence corrections; monitor score gaps |
+| Tutor hallucination or harmful feedback | Schema validation, narrow rubric, scenario safety rules, sampled human review, user report control                                 |
+| Under-800 ms latency infeasible         | Measure full path on India networks and iOS; overlap streaming; revise transport/provider only with benchmark evidence             |
+| Provider outage or cost spike           | Adapters, circuit breakers, fallback, quotas, hard provider caps, feature kill switches, asynchronous feedback                     |
+| Minor consent complexity                | Guardian verification before data processing; legal review; country policy table; launch gate                                      |
+| India payment availability              | Polar checkout/merchant validation; Dodo legal review; no production billing until candidate passes                                |
+| Audio privacy and deletion              | Opt-in retention, object ownership, lifecycle rules, deletion workflow, provider contract review                                   |
+| Scale assumptions unknown               | Instrument first cohorts, size from actual concurrency, load-test 10× forecast before launch                                       |
 
 ### Architecture decisions for owner review
 
@@ -175,16 +175,16 @@ No Phase 2 implementation or architecture change should proceed until these deci
 
 ## 10. Delivery plan
 
-| Phase | Reviewable output | Exit evidence |
-| --- | --- | --- |
-| 1. Architecture | This spec, diagrams, data model, cost and risk model | Owner review of decisions |
-| 2. Foundation | Monorepo, CI, IaC baseline, auth, i18n, design system, landing/PWA shell | Staging deploy and quality gates |
-| 3. Voice | Scenario flow, consent, live transcript, spoken tutor, interruption/reconnect | Desktop and iOS Safari end-to-end tests |
-| 4. Feedback | Scores, corrections, explanations, say-it-again assessment | Parsing, lifecycle, and core-loop tests |
-| 5. Progress | History, weak spots, exercises, daily caps | Traceable exercise generation and concurrent quota tests |
-| 6. Commerce | Pre-signup quiz/plan, local price book, paywall, subscriptions | Billing sandbox and duplicate-webhook tests |
-| 7. Hardening | Telemetry, dashboards, chaos/load/security and restore drills | 10× forecast load report and incident evidence |
-| 8. Launch | Runbooks, deletion/export, SEO/blog scaffold, support and launch checklist | Formal launch readiness review |
+| Phase           | Reviewable output                                                             | Exit evidence                                            |
+| --------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 1. Architecture | This spec, diagrams, data model, cost and risk model                          | Owner review of decisions                                |
+| 2. Foundation   | Monorepo, CI, IaC baseline, auth, i18n, design system, landing/PWA shell      | Staging deploy and quality gates                         |
+| 3. Voice        | Scenario flow, consent, live transcript, spoken tutor, interruption/reconnect | Desktop and iOS Safari end-to-end tests                  |
+| 4. Feedback     | Scores, corrections, explanations, say-it-again assessment                    | Parsing, lifecycle, and core-loop tests                  |
+| 5. Progress     | History, weak spots, exercises, daily caps                                    | Traceable exercise generation and concurrent quota tests |
+| 6. Commerce     | Pre-signup quiz/plan, local price book, paywall, subscriptions                | Billing sandbox and duplicate-webhook tests              |
+| 7. Hardening    | Telemetry, dashboards, chaos/load/security and restore drills                 | 10× forecast load report and incident evidence           |
+| 8. Launch       | Runbooks, deletion/export, SEO/blog scaffold, support and launch checklist    | Formal launch readiness review                           |
 
 ## Primary source notes
 
