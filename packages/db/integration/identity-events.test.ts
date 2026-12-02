@@ -4,12 +4,16 @@ import { afterAll, describe, expect, it } from 'vitest'
 import {
   applyIdentityEvent,
   closeDatabaseConnection,
+  completeExerciseForIdentity,
+  completePracticeSession,
   completePronunciationAttempt,
   completeSessionFeedback,
   completeTurnFeedback,
   createPracticeSession,
+  DailyPracticeLimitError,
   db,
   ensureApplicationUser,
+  getLearningProgressForIdentity,
   getTurnFeedbackForIdentity,
   getTurnFeedbackInput,
   getSessionFeedbackForIdentity,
@@ -26,6 +30,8 @@ import {
 
 const clerkId = `user_test_${crypto.randomUUID()}`
 const sessionClerkId = `user_session_test_${crypto.randomUUID()}`
+const quotaClerkId = `user_quota_test_${crypto.randomUUID()}`
+const progressClerkId = `user_progress_test_${crypto.randomUUID()}`
 const eventIds: string[] = []
 
 function eventId() {
@@ -35,7 +41,9 @@ function eventId() {
 }
 
 afterAll(async () => {
-  await db.delete(schema.users).where(inArray(schema.users.clerkId, [clerkId, sessionClerkId]))
+  await db
+    .delete(schema.users)
+    .where(inArray(schema.users.clerkId, [clerkId, sessionClerkId, quotaClerkId, progressClerkId]))
   await db
     .delete(schema.identityWebhookEvents)
     .where(inArray(schema.identityWebhookEvents.eventId, eventIds))
@@ -255,5 +263,100 @@ describe('identity webhook inbox', () => {
     await expect(
       getSessionFeedbackForIdentity(firstSession.id, sessionClerkId),
     ).resolves.toMatchObject({ status: 'ready', turnsReviewed: 1 })
+  })
+
+  it('enforces the daily session cap atomically while preserving idempotent retries', async () => {
+    const user = await ensureApplicationUser({ clerkId: quotaClerkId, locale: 'en' })
+    const now = new Date('2026-12-02T12:00:00.000Z')
+    const firstKey = crypto.randomUUID()
+    const inputs = [firstKey, crypto.randomUUID()].map((idempotencyKey) => ({
+      userId: user.id,
+      idempotencyKey,
+      scenario: 'daily_conversation' as const,
+      locale: 'en' as const,
+    }))
+
+    const attempts = await Promise.allSettled(
+      inputs.map((input) => createPracticeSession(input, { maxSessions: 1, now })),
+    )
+    expect(attempts.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    const rejected = attempts.find((result) => result.status === 'rejected')
+    expect(rejected).toMatchObject({ reason: expect.any(DailyPracticeLimitError) })
+
+    const created = attempts.find((result) => result.status === 'fulfilled')
+    if (!created || created.status !== 'fulfilled') throw new Error('Expected one created session')
+    const retryInput = inputs.find((input) => input.idempotencyKey === created.value.idempotencyKey)
+    if (!retryInput) throw new Error('Expected the winning session input')
+    await expect(createPracticeSession(retryInput, { maxSessions: 1, now })).resolves.toMatchObject(
+      { id: created.value.id },
+    )
+  })
+
+  it('builds traceable weak spots and exercises after an error recurs', async () => {
+    const user = await ensureApplicationUser({ clerkId: progressClerkId, locale: 'en' })
+    const session = await createPracticeSession({
+      userId: user.id,
+      idempotencyKey: crypto.randomUUID(),
+      scenario: 'job_interview',
+      locale: 'en',
+    })
+    const examples = [
+      ['I finish the report yesterday.', 'I finished the report yesterday.'],
+      ['I submit it last night.', 'I submitted it last night.'],
+    ] as const
+
+    for (const [index, [originalSentence, correctedSentence]] of examples.entries()) {
+      const turn = await persistFinalTurn({
+        id: crypto.randomUUID(),
+        sessionId: session.id,
+        speaker: 'learner',
+        transcript: originalSentence,
+      })
+      await requestTurnFeedback(turn.id)
+      await completeTurnFeedback(
+        turn.id,
+        {
+          scores: { fluency: 7, grammar: 5.5 + index, vocabulary: 7, pronunciation: null },
+          originalSentence,
+          correctedSentence,
+          originalMarkup: [{ text: originalSentence, kind: 'error' }],
+          correctedMarkup: [{ text: correctedSentence, kind: 'change' }],
+          explanations: [
+            {
+              category: 'tense',
+              before: index === 0 ? 'finish' : 'submit',
+              after: index === 0 ? 'finished' : 'submitted',
+              explanation: 'Use the past tense for a finished action.',
+            },
+          ],
+          encouragement: 'Good detail. Keep the time reference consistent.',
+        },
+        'test-model',
+      )
+    }
+
+    await requestSessionFeedback(session.id)
+    await completeSessionFeedback(session.id, {
+      scores: { fluency: 7, grammar: 6, vocabulary: 7, pronunciation: null },
+      turnsReviewed: 2,
+      strengths: ['fluency'],
+      focusAreas: [{ category: 'tense', occurrences: 2 }],
+      summary: 'Clear answers with a recurring past-tense pattern.',
+    })
+    await completePracticeSession(session.id, 10)
+
+    const progress = await getLearningProgressForIdentity(progressClerkId)
+    expect(progress?.weakSpots[0]).toMatchObject({ category: 'tense', affectedTurns: 2 })
+    expect(progress?.recentSessions[0]).toMatchObject({ grammar: 6 })
+    expect(progress?.exercises[0]).toMatchObject({
+      category: 'tense',
+      sourceText: 'I submit it last night.',
+      targetText: 'I submitted it last night.',
+    })
+
+    const exerciseId = progress?.exercises[0]?.id
+    if (!exerciseId) throw new Error('Expected a generated exercise')
+    await expect(completeExerciseForIdentity(exerciseId, progressClerkId)).resolves.toBe(true)
+    expect((await getLearningProgressForIdentity(progressClerkId))?.exercises).toHaveLength(0)
   })
 })

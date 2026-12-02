@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, lte, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, lt, lte, sql } from 'drizzle-orm'
 import type {
   PronunciationResult,
   SessionFeedbackPayload,
@@ -130,9 +130,75 @@ export interface CreatePracticeSessionInput {
   locale: 'en' | 'es' | 'id'
 }
 
+export interface DailyPracticePolicy {
+  maxSessions: number
+  now?: Date
+}
+
+export class DailyPracticeLimitError extends Error {
+  constructor(readonly resetAt: Date) {
+    super('The daily free practice limit has been reached')
+    this.name = 'DailyPracticeLimitError'
+  }
+}
+
+function utcUsageDate(now: Date) {
+  return now.toISOString().slice(0, 10)
+}
+
+function nextUtcDay(now: Date) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1))
+}
+
 /** Create a session once for a user-controlled idempotency key. */
-export async function createPracticeSession(input: CreatePracticeSessionInput) {
+export async function createPracticeSession(
+  input: CreatePracticeSessionInput,
+  dailyPolicy?: DailyPracticePolicy,
+) {
   return db.transaction(async (tx) => {
+    if (dailyPolicy) {
+      const now = dailyPolicy.now ?? new Date()
+      const usageDate = utcUsageDate(now)
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${`${input.userId}:${usageDate}`}))`,
+      )
+
+      const [existing] = await tx
+        .select()
+        .from(schema.practiceSessions)
+        .where(
+          and(
+            eq(schema.practiceSessions.userId, input.userId),
+            eq(schema.practiceSessions.idempotencyKey, input.idempotencyKey),
+          ),
+        )
+      if (existing) return existing
+
+      const [usage] = await tx
+        .select({ sessionsStarted: schema.dailyPracticeUsage.sessionsStarted })
+        .from(schema.dailyPracticeUsage)
+        .where(
+          and(
+            eq(schema.dailyPracticeUsage.userId, input.userId),
+            eq(schema.dailyPracticeUsage.usageDate, usageDate),
+          ),
+        )
+      if ((usage?.sessionsStarted ?? 0) >= dailyPolicy.maxSessions) {
+        throw new DailyPracticeLimitError(nextUtcDay(now))
+      }
+
+      await tx
+        .insert(schema.dailyPracticeUsage)
+        .values({ userId: input.userId, usageDate, sessionsStarted: 1 })
+        .onConflictDoUpdate({
+          target: [schema.dailyPracticeUsage.userId, schema.dailyPracticeUsage.usageDate],
+          set: {
+            sessionsStarted: sql`${schema.dailyPracticeUsage.sessionsStarted} + 1`,
+            updatedAt: now,
+          },
+        })
+    }
+
     const [created] = await tx
       .insert(schema.practiceSessions)
       .values(input)
@@ -267,29 +333,100 @@ export async function completeTurnFeedback(
   feedback: TurnFeedbackPayload,
   providerModel: string,
 ) {
-  const [saved] = await db
-    .update(schema.turnFeedback)
-    .set({
-      status: 'ready',
-      fluencyScore: feedback.scores.fluency,
-      grammarScore: feedback.scores.grammar,
-      vocabularyScore: feedback.scores.vocabulary,
-      pronunciationScore: feedback.scores.pronunciation,
-      originalSentence: feedback.originalSentence,
-      correctedSentence: feedback.correctedSentence,
-      originalMarkup: feedback.originalMarkup,
-      correctedMarkup: feedback.correctedMarkup,
-      explanations: feedback.explanations,
-      encouragement: feedback.encouragement,
-      providerModel,
-      lastErrorCode: null,
-      completedAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(eq(schema.turnFeedback.turnId, turnId))
-    .returning()
-  if (!saved) throw new Error('Feedback request was not found')
-  return saved
+  return db.transaction(async (tx) => {
+    const now = new Date()
+    const [saved] = await tx
+      .update(schema.turnFeedback)
+      .set({
+        status: 'ready',
+        fluencyScore: feedback.scores.fluency,
+        grammarScore: feedback.scores.grammar,
+        vocabularyScore: feedback.scores.vocabulary,
+        pronunciationScore: feedback.scores.pronunciation,
+        originalSentence: feedback.originalSentence,
+        correctedSentence: feedback.correctedSentence,
+        originalMarkup: feedback.originalMarkup,
+        correctedMarkup: feedback.correctedMarkup,
+        explanations: feedback.explanations,
+        encouragement: feedback.encouragement,
+        providerModel,
+        lastErrorCode: null,
+        completedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(schema.turnFeedback.turnId, turnId))
+      .returning()
+    if (!saved) throw new Error('Feedback request was not found')
+
+    const [owner] = await tx
+      .select({ userId: schema.practiceSessions.userId })
+      .from(schema.turns)
+      .innerJoin(schema.practiceSessions, eq(schema.turns.sessionId, schema.practiceSessions.id))
+      .where(eq(schema.turns.id, turnId))
+    if (!owner) throw new Error('Feedback owner was not found')
+
+    if (feedback.explanations.length > 0) {
+      await tx
+        .insert(schema.feedbackErrors)
+        .values(
+          feedback.explanations.map((explanation, ordinal) => ({
+            feedbackId: saved.id,
+            userId: owner.userId,
+            turnId,
+            ordinal,
+            category: explanation.category,
+            before: explanation.before,
+            after: explanation.after,
+            explanation: explanation.explanation,
+            createdAt: now,
+          })),
+        )
+        .onConflictDoNothing()
+    }
+
+    for (const category of new Set(feedback.explanations.map((item) => item.category))) {
+      const [recurrence] = await tx
+        .select({ value: sql<number>`count(distinct ${schema.feedbackErrors.turnId})::int` })
+        .from(schema.feedbackErrors)
+        .where(
+          and(
+            eq(schema.feedbackErrors.userId, owner.userId),
+            eq(schema.feedbackErrors.category, category),
+          ),
+        )
+      if ((recurrence?.value ?? 0) < 2) continue
+
+      const [active] = await tx
+        .select({ id: schema.exerciseAssignments.id })
+        .from(schema.exerciseAssignments)
+        .where(
+          and(
+            eq(schema.exerciseAssignments.userId, owner.userId),
+            eq(schema.exerciseAssignments.category, category),
+            eq(schema.exerciseAssignments.status, 'assigned'),
+          ),
+        )
+        .limit(1)
+      if (active) continue
+
+      await tx
+        .insert(schema.exerciseAssignments)
+        .values({
+          userId: owner.userId,
+          sourceTurnId: turnId,
+          category,
+          exerciseType: 'repeat_correction',
+          sourceText: feedback.originalSentence,
+          targetText: feedback.correctedSentence,
+          status: 'assigned',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing()
+    }
+
+    return saved
+  })
 }
 
 export async function failTurnFeedback(turnId: string, errorCode: string) {
@@ -568,6 +705,123 @@ export async function failPronunciationAttempt(id: string, errorCode: string, au
         eq(schema.pronunciationAttempts.status, 'processing'),
       ),
     )
+}
+
+export async function getLearningProgressForIdentity(clerkId: string, now = new Date()) {
+  const [user] = await db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(and(eq(schema.users.clerkId, clerkId), sql`${schema.users.deletedAt} is null`))
+  if (!user) return
+
+  const usageDate = utcUsageDate(now)
+  const [recentSessions, weakSpots, exercises, usage, totals] = await Promise.all([
+    db
+      .select({
+        sessionId: schema.practiceSessions.id,
+        scenario: schema.practiceSessions.scenario,
+        endedAt: schema.practiceSessions.endedAt,
+        fluency: schema.sessionFeedback.fluencyScore,
+        grammar: schema.sessionFeedback.grammarScore,
+        vocabulary: schema.sessionFeedback.vocabularyScore,
+        pronunciation: schema.sessionFeedback.pronunciationScore,
+      })
+      .from(schema.sessionFeedback)
+      .innerJoin(
+        schema.practiceSessions,
+        eq(schema.sessionFeedback.sessionId, schema.practiceSessions.id),
+      )
+      .where(
+        and(
+          eq(schema.practiceSessions.userId, user.id),
+          eq(schema.sessionFeedback.status, 'ready'),
+        ),
+      )
+      .orderBy(desc(schema.practiceSessions.endedAt))
+      .limit(8),
+    db
+      .select({
+        category: schema.feedbackErrors.category,
+        occurrences: sql<number>`count(*)::int`,
+        affectedTurns: sql<number>`count(distinct ${schema.feedbackErrors.turnId})::int`,
+        lastSeenAt: sql<Date>`max(${schema.feedbackErrors.createdAt})`,
+      })
+      .from(schema.feedbackErrors)
+      .where(eq(schema.feedbackErrors.userId, user.id))
+      .groupBy(schema.feedbackErrors.category)
+      .orderBy(desc(sql`count(*)`))
+      .limit(5),
+    db
+      .select({
+        id: schema.exerciseAssignments.id,
+        category: schema.exerciseAssignments.category,
+        exerciseType: schema.exerciseAssignments.exerciseType,
+        sourceText: schema.exerciseAssignments.sourceText,
+        targetText: schema.exerciseAssignments.targetText,
+        createdAt: schema.exerciseAssignments.createdAt,
+      })
+      .from(schema.exerciseAssignments)
+      .where(
+        and(
+          eq(schema.exerciseAssignments.userId, user.id),
+          eq(schema.exerciseAssignments.status, 'assigned'),
+        ),
+      )
+      .orderBy(desc(schema.exerciseAssignments.createdAt))
+      .limit(3),
+    db
+      .select({ sessionsStarted: schema.dailyPracticeUsage.sessionsStarted })
+      .from(schema.dailyPracticeUsage)
+      .where(
+        and(
+          eq(schema.dailyPracticeUsage.userId, user.id),
+          eq(schema.dailyPracticeUsage.usageDate, usageDate),
+        ),
+      ),
+    db
+      .select({
+        completedSessions: sql<number>`count(*)::int`,
+        practiceDays: sql<number>`count(distinct date(${schema.practiceSessions.endedAt}))::int`,
+      })
+      .from(schema.practiceSessions)
+      .where(
+        and(
+          eq(schema.practiceSessions.userId, user.id),
+          eq(schema.practiceSessions.status, 'completed'),
+        ),
+      ),
+  ])
+
+  return {
+    recentSessions,
+    weakSpots,
+    exercises,
+    usage: { usageDate, sessionsStarted: usage[0]?.sessionsStarted ?? 0 },
+    totals: totals[0] ?? { completedSessions: 0, practiceDays: 0 },
+  }
+}
+
+export async function completeExerciseForIdentity(exerciseId: string, clerkId: string) {
+  return db.transaction(async (tx) => {
+    const [owned] = await tx
+      .select({ id: schema.exerciseAssignments.id })
+      .from(schema.exerciseAssignments)
+      .innerJoin(schema.users, eq(schema.exerciseAssignments.userId, schema.users.id))
+      .where(
+        and(
+          eq(schema.exerciseAssignments.id, exerciseId),
+          eq(schema.users.clerkId, clerkId),
+          eq(schema.exerciseAssignments.status, 'assigned'),
+        ),
+      )
+    if (!owned) return false
+
+    await tx
+      .update(schema.exerciseAssignments)
+      .set({ status: 'completed', completedAt: new Date(), updatedAt: new Date() })
+      .where(eq(schema.exerciseAssignments.id, exerciseId))
+    return true
+  })
 }
 
 export async function closeDatabaseConnection() {

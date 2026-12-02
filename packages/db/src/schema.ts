@@ -1,5 +1,6 @@
 import {
   bigint,
+  date,
   index,
   integer,
   jsonb,
@@ -11,6 +12,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import type {
+  FeedbackCategory,
   PronunciationWordScore,
   SessionFeedbackPayload,
   TurnFeedbackPayload,
@@ -217,5 +219,88 @@ export const pronunciationAttempts = pgTable(
       attempt.attemptNumber,
     ),
     index('pronunciation_attempts_turn_id_created_at_idx').on(attempt.turnId, attempt.createdAt),
+  ],
+)
+
+/** Transactional daily free-practice counter. Idempotent session retries do not increment it. */
+export const dailyPracticeUsage = pgTable(
+  'daily_practice_usage',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    usageDate: date('usage_date', { mode: 'string' }).notNull(),
+    sessionsStarted: integer('sessions_started').default(0).notNull(),
+    createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+  },
+  (usage) => [
+    uniqueIndex('daily_practice_usage_user_id_usage_date_uidx').on(usage.userId, usage.usageDate),
+  ],
+)
+
+/** Queryable error facts derived from immutable structured turn feedback. */
+export const feedbackErrors = pgTable(
+  'feedback_errors',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    feedbackId: uuid('feedback_id')
+      .notNull()
+      .references(() => turnFeedback.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    turnId: uuid('turn_id')
+      .notNull()
+      .references(() => turns.id, { onDelete: 'cascade' }),
+    ordinal: integer('ordinal').notNull(),
+    category: text('category').$type<FeedbackCategory>().notNull(),
+    before: text('before').notNull(),
+    after: text('after').notNull(),
+    explanation: text('explanation').notNull(),
+    createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+  },
+  (error) => [
+    uniqueIndex('feedback_errors_feedback_id_ordinal_uidx').on(error.feedbackId, error.ordinal),
+    index('feedback_errors_user_id_category_created_at_idx').on(
+      error.userId,
+      error.category,
+      error.createdAt,
+    ),
+  ],
+)
+
+/** A traceable exercise generated only after the same category recurs. */
+export const exerciseAssignments = pgTable(
+  'exercise_assignments',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    sourceTurnId: uuid('source_turn_id')
+      .notNull()
+      .references(() => turns.id, { onDelete: 'cascade' }),
+    category: text('category').$type<FeedbackCategory>().notNull(),
+    exerciseType: text('exercise_type').$type<'repeat_correction'>().notNull(),
+    sourceText: text('source_text').notNull(),
+    targetText: text('target_text').notNull(),
+    status: text('status').$type<'assigned' | 'completed' | 'dismissed'>().notNull(),
+    completedAt: timestamp('completed_at', { mode: 'date', withTimezone: true }),
+    createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+  },
+  (exercise) => [
+    uniqueIndex('exercise_assignments_user_id_category_source_turn_id_uidx').on(
+      exercise.userId,
+      exercise.category,
+      exercise.sourceTurnId,
+    ),
+    index('exercise_assignments_user_id_status_created_at_idx').on(
+      exercise.userId,
+      exercise.status,
+      exercise.createdAt,
+    ),
   ],
 )
