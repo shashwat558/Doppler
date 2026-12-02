@@ -35,6 +35,7 @@ import {
   MockPronunciationAssessmentAdapter,
   type PronunciationAssessmentAdapter,
 } from './adapters/pronunciation.js'
+import { GeminiConversationAdapter } from './adapters/gemini-conversation.js'
 import type {
   ConversationAdapter,
   RecognitionAdapter,
@@ -99,14 +100,21 @@ function defaultDependencies(config: RealtimeConfig): ServerDependencies {
       )
     : primaryRecognition
 
-  const primaryConversation =
-    config.LLM_PROVIDER === 'mock'
-      ? new MockConversationAdapter()
-      : new CompatibleConversationAdapter({
-          baseUrl: required(config.LLM_BASE_URL, 'LLM_BASE_URL'),
-          apiKey: required(config.LLM_API_KEY, 'LLM_API_KEY'),
-          model: required(config.LLM_MODEL, 'LLM_MODEL'),
-        })
+  const primaryConversation = (() => {
+    if (config.LLM_PROVIDER === 'mock') return new MockConversationAdapter()
+    if (config.LLM_PROVIDER === 'gemini') {
+      return new GeminiConversationAdapter({
+        baseUrl: config.LLM_BASE_URL ?? 'https://generativelanguage.googleapis.com/v1beta/',
+        apiKey: required(config.LLM_API_KEY, 'LLM_API_KEY'),
+        model: config.LLM_MODEL ?? 'gemini-3.5-flash-lite',
+      })
+    }
+    return new CompatibleConversationAdapter({
+      baseUrl: required(config.LLM_BASE_URL, 'LLM_BASE_URL'),
+      apiKey: required(config.LLM_API_KEY, 'LLM_API_KEY'),
+      model: required(config.LLM_MODEL, 'LLM_MODEL'),
+    })
+  })()
   const conversation = config.LLM_FALLBACK_BASE_URL
     ? new FailoverConversationAdapter(
         primaryConversation,

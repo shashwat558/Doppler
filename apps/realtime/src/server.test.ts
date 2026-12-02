@@ -133,6 +133,19 @@ describe('realtime service', () => {
     ).toThrow('assessment providers')
   })
 
+  it('accepts native Gemini configuration without redundant endpoint settings', () => {
+    expect(
+      readConfig({
+        NODE_ENV: 'test',
+        LLM_PROVIDER: 'gemini',
+        LLM_API_KEY: 'test-key',
+      }),
+    ).toMatchObject({ LLM_PROVIDER: 'gemini', LLM_API_KEY: 'test-key' })
+    expect(() => readConfig({ NODE_ENV: 'test', LLM_PROVIDER: 'gemini' })).toThrow(
+      'requires its API key',
+    )
+  })
+
   it('streams an authenticated turn and resumes ordered events', async () => {
     const eventStore = new MemorySessionEventStore()
     const testDependencies = dependencies(eventStore)

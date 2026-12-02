@@ -84,6 +84,20 @@ describe('turn feedback adapter', () => {
     ).toThrow('fallback provider')
   })
 
+  it('reuses the configured Gemini key for local structured feedback', () => {
+    expect(
+      readFeedbackEnvironment({
+        LLM_PROVIDER: 'gemini',
+        LLM_API_KEY: 'shared-key',
+      }),
+    ).toMatchObject({
+      FEEDBACK_PROVIDER: 'structured',
+      FEEDBACK_LLM_API_KEY: 'shared-key',
+      FEEDBACK_LLM_MODEL: 'gemini-3.5-flash-lite',
+      NEXT_PUBLIC_APP_URL: 'http://localhost:3000',
+    })
+  })
+
   it('opens the provider circuit after repeated failures', async () => {
     const generate = vi.fn().mockRejectedValue(new Error('provider unavailable'))
     let now = 1_000

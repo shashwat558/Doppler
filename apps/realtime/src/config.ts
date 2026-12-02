@@ -12,7 +12,7 @@ const configSchema = z.object({
   REDIS_URL: z.url().default('redis://localhost:6379'),
   SESSION_STORE: z.enum(['memory', 'redis']).optional(),
   ASR_PROVIDER: z.enum(['mock', 'streaming']).default('mock'),
-  LLM_PROVIDER: z.enum(['mock', 'compatible']).default('mock'),
+  LLM_PROVIDER: z.enum(['mock', 'compatible', 'gemini']).default('mock'),
   TTS_PROVIDER: z.enum(['mock', 'streaming']).default('mock'),
   PRONUNCIATION_PROVIDER: z.literal('mock').default('mock'),
   PRONUNCIATION_LOCALE: z
@@ -86,6 +86,9 @@ export function readConfig(environment: NodeJS.ProcessEnv = process.env): Realti
     (!config.LLM_BASE_URL || !config.LLM_API_KEY || !config.LLM_MODEL)
   ) {
     throw new Error('Compatible language model requires its URL, API key, and model')
+  }
+  if (config.LLM_PROVIDER === 'gemini' && !config.LLM_API_KEY) {
+    throw new Error('Gemini language model requires its API key')
   }
   if (
     config.TTS_PROVIDER === 'streaming' &&
