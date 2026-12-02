@@ -146,6 +146,24 @@ describe('realtime service', () => {
     )
   })
 
+  it('normalizes pronunciation credentials and requires both key and region', () => {
+    expect(
+      readConfig({
+        NODE_ENV: 'test',
+        PRONUNCIATION_PROVIDER: 'azure',
+        AZURE_SPEECH_KEY: 'test-key',
+        AZURE_SPEECH_REGION: 'centralindia',
+      }),
+    ).toMatchObject({
+      PRONUNCIATION_PROVIDER: 'azure',
+      PRONUNCIATION_API_KEY: 'test-key',
+      PRONUNCIATION_REGION: 'centralindia',
+    })
+    expect(() => readConfig({ NODE_ENV: 'test', PRONUNCIATION_PROVIDER: 'azure' })).toThrow(
+      'requires its API key and region',
+    )
+  })
+
   it('streams an authenticated turn and resumes ordered events', async () => {
     const eventStore = new MemorySessionEventStore()
     const testDependencies = dependencies(eventStore)

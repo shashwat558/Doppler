@@ -16,6 +16,22 @@ export interface PronunciationAssessmentAdapter {
   assess(input: PronunciationAssessmentInput): Promise<PronunciationAssessmentOutput>
 }
 
+export class FailoverPronunciationAssessmentAdapter implements PronunciationAssessmentAdapter {
+  constructor(
+    private readonly primary: PronunciationAssessmentAdapter,
+    private readonly fallback: PronunciationAssessmentAdapter,
+  ) {}
+
+  async assess(input: PronunciationAssessmentInput) {
+    try {
+      return await this.primary.assess(input)
+    } catch (primaryError) {
+      if (input.signal.aborted) throw primaryError
+      return this.fallback.assess(input)
+    }
+  }
+}
+
 /** Deterministic local adapter. It exercises the full flow without claiming acoustic accuracy. */
 export class MockPronunciationAssessmentAdapter implements PronunciationAssessmentAdapter {
   async assess(input: PronunciationAssessmentInput): Promise<PronunciationAssessmentOutput> {

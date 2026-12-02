@@ -39,7 +39,7 @@ The browser reuses the consented microphone stream and sends a separate `pronunc
 
 Each turn allows at most five reserved attempts and each recording is capped at 15 seconds. Attempts store the trusted reference sentence, normalized 0–9 overall score, 0–100 accuracy/fluency/completeness measures, word scores, optional phoneme scores, provider model, and audio byte count. Raw retry audio is not retained in this phase.
 
-The local deterministic adapter verifies the complete workflow but deliberately does not claim acoustic accuracy. Production configuration rejects it. Selecting the specialized production assessment provider is an architecture decision because the current conversation providers do not expose calibrated word/phoneme scoring.
+The local deterministic adapter verifies the complete workflow but deliberately does not claim acoustic accuracy. Production configuration rejects it. The approved production adapter sends the bounded recording to a scripted short-audio assessment endpoint and maps its comprehensive full-text, word, and available phoneme scores into the public contract. A separately configured region/key pair provides failover.
 
 ## Privacy and access
 
@@ -66,4 +66,4 @@ pnpm build
 
 ## Phase boundary
 
-Phase 5 will use the durable category history and assessment attempts for progress charts, weak-spot ranking, targeted exercise generation, and daily usage limits. It must not begin until the production pronunciation provider is approved and Phase 4 passes a real-provider acceptance test.
+Phase 5 will use the durable category history and assessment attempts for progress charts, weak-spot ranking, targeted exercise generation, and daily usage limits. It must not begin until Phase 4 passes a real-provider pronunciation acceptance test.

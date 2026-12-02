@@ -18,6 +18,7 @@ import websocket from '@fastify/websocket'
 import Fastify, { LogController } from 'fastify'
 import { WebSocket } from 'ws'
 
+import { AzurePronunciationAssessmentAdapter } from './adapters/azure-pronunciation.js'
 import {
   MockConversationAdapter,
   MockRecognitionAdapter,
@@ -32,6 +33,7 @@ import {
 import { StreamingRecognitionAdapter } from './adapters/streaming-recognition.js'
 import { StreamingSpeechAdapter } from './adapters/streaming-speech.js'
 import {
+  FailoverPronunciationAssessmentAdapter,
   MockPronunciationAssessmentAdapter,
   type PronunciationAssessmentAdapter,
 } from './adapters/pronunciation.js'
@@ -145,6 +147,23 @@ function defaultDependencies(config: RealtimeConfig): ServerDependencies {
       )
     : primarySpeech
 
+  const primaryPronunciation =
+    config.PRONUNCIATION_PROVIDER === 'mock'
+      ? new MockPronunciationAssessmentAdapter()
+      : new AzurePronunciationAssessmentAdapter({
+          apiKey: required(config.PRONUNCIATION_API_KEY, 'PRONUNCIATION_API_KEY'),
+          region: required(config.PRONUNCIATION_REGION, 'PRONUNCIATION_REGION'),
+        })
+  const pronunciation = config.PRONUNCIATION_FALLBACK_REGION
+    ? new FailoverPronunciationAssessmentAdapter(
+        primaryPronunciation,
+        new AzurePronunciationAssessmentAdapter({
+          apiKey: required(config.PRONUNCIATION_FALLBACK_API_KEY, 'PRONUNCIATION_FALLBACK_API_KEY'),
+          region: config.PRONUNCIATION_FALLBACK_REGION,
+        }),
+      )
+    : primaryPronunciation
+
   return {
     eventStore:
       config.SESSION_STORE === 'redis'
@@ -153,7 +172,7 @@ function defaultDependencies(config: RealtimeConfig): ServerDependencies {
     recognition,
     conversation,
     speech,
-    pronunciation: new MockPronunciationAssessmentAdapter(),
+    pronunciation,
     feedback: new DurableFeedbackDispatcher(config),
     persistence: {
       markActive: markPracticeSessionActive,
