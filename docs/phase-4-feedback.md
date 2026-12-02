@@ -13,7 +13,7 @@ Learner turn              Durable job                 Web app                  R
     |<-------------------------- conversation continues |                          |
     | choose "say it again" -------------------------->| reserve attempt          |
     |--------------------------- 16 kHz PCM --------------------------------------->|
-    |<-------------------------- word/phoneme result + 0–9 score ------------------|
+    |<-------------------------- word match result + 0–9 score --------------------|
 ```
 
 The conversation never waits for feedback generation. Queue or scoring failures leave the session usable, transition the feedback row to a retryable state, and can be retried without creating a second paid generation.
@@ -33,13 +33,15 @@ The conversation never waits for feedback generation. Queue or scoring failures 
 
 `session_feedback` has one row per session. Its job waits until every learner turn has ready feedback, then computes score averages, strengths, and recurring categories without another model call. This reduces cost and keeps the summary mathematically consistent with the visible turn cards.
 
-## Pronunciation retries
+## Sentence retries and repeat accuracy
 
 The browser reuses the consented microphone stream and sends a separate `pronunciation.start` / binary PCM / `pronunciation.stop` exchange. The server resolves the corrected sentence from PostgreSQL; it never accepts reference text supplied by the browser.
 
-Each turn allows at most five reserved attempts and each recording is capped at 15 seconds. Attempts store the trusted reference sentence, normalized 0–9 overall score, 0–100 accuracy/fluency/completeness measures, word scores, optional phoneme scores, provider model, and audio byte count. Raw retry audio is not retained in this phase.
+Each turn allows at most five reserved attempts and each recording is capped at 15 seconds. Attempts store the trusted reference sentence, assessment method, normalized 0–9 overall score, 0–100 accuracy/fluency/completeness measures, word results, optional phoneme scores, provider model, and audio byte count. Raw retry audio is not retained in this phase.
 
-The local deterministic adapter verifies the complete workflow but deliberately does not claim acoustic accuracy. Production configuration rejects it. The approved production adapter sends the bounded recording to a scripted short-audio assessment endpoint and maps its comprehensive full-text, word, and available phoneme scores into the public contract. A separately configured region/key pair provides failover.
+The no-budget MVP reuses the configured streaming speech-recognition provider. It submits the bounded recording to the provider's prerecorded endpoint, aligns recognized words with the trusted corrected sentence, and reports `heard clearly`, `try again`, `missing`, or `extra`. This is labelled **Repeat accuracy** throughout the UI. Recognition confidence is never presented or persisted as a pronunciation score, because it does not measure phonemes or accent quality.
+
+The specialist pronunciation adapter remains available for a later phoneme-scoring provider. Its results use `assessmentMethod=pronunciation` and may populate the pronunciation score. Transcript matching uses `assessmentMethod=transcript_match` and cannot update that score. The same recognition key can be reused for repeat accuracy; a separately configured key/endpoint provides production failover.
 
 ## Privacy and access
 
@@ -51,7 +53,7 @@ The local deterministic adapter verifies the complete workflow but deliberately 
 
 ## Verification
 
-Automated coverage validates exact correction markup, bounded pronunciation contracts, structured provider output, circuit opening, durable claims, identity-scoped reads, session aggregation, attempt idempotency, the five-attempt cap, a full authenticated retry exchange, and localized message completeness.
+Automated coverage validates exact correction markup, bounded assessment contracts, transcript alignment, provider privacy parameters, circuit opening, durable claims, identity-scoped reads, session aggregation, attempt idempotency, the five-attempt cap, separation of repeat accuracy from pronunciation history, a full authenticated retry exchange, and localized message completeness.
 
 The phase exit commands are:
 
@@ -66,4 +68,4 @@ pnpm build
 
 ## Phase boundary
 
-Phase 5 will use the durable category history and assessment attempts for progress charts, weak-spot ranking, targeted exercise generation, and daily usage limits. It must not begin until Phase 4 passes a real-provider pronunciation acceptance test.
+Phase 5 will use the durable category history and assessment attempts for progress charts, weak-spot ranking, targeted exercise generation, and daily usage limits. It must not begin until Phase 4 passes a real-provider repeat-accuracy acceptance test.

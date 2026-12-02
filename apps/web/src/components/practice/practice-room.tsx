@@ -67,11 +67,17 @@ function FeedbackCard({
   onStop: () => void
 }) {
   const t = useTranslations('practice.feedback')
+  const isPronunciationAssessment = pronunciation?.result?.assessmentMethod === 'pronunciation'
   const scores = [
     ['fluency', feedback.scores.fluency],
     ['grammar', feedback.scores.grammar],
     ['vocabulary', feedback.scores.vocabulary],
-    ['pronunciation', pronunciation?.result?.overallScore ?? feedback.scores.pronunciation],
+    [
+      'pronunciation',
+      isPronunciationAssessment
+        ? (pronunciation.result?.overallScore ?? feedback.scores.pronunciation)
+        : feedback.scores.pronunciation,
+    ],
   ] as const
 
   return (
@@ -83,7 +89,7 @@ function FeedbackCard({
               {t(name)}
             </span>
             <span className="mt-1 block text-lg font-semibold">
-              {score === null ? t('pending') : `${score}/9`}
+              {score === null ? t('notMeasured') : `${score}/9`}
             </span>
           </div>
         ))}
@@ -136,6 +142,14 @@ function FeedbackCard({
         <p className="mt-1 text-sm leading-6 text-[var(--ink-soft)]">{t('sayAgainBody')}</p>
         {pronunciation?.status === 'ready' && pronunciation.result && (
           <div className="mt-3 rounded-xl bg-white p-3">
+            {pronunciation.result.assessmentMethod === 'transcript_match' && (
+              <div className="mb-3">
+                <p className="text-sm font-semibold">{t('repeatAccuracy')}</p>
+                <p className="mt-1 text-xs leading-5 text-[var(--ink-soft)]">
+                  {t('repeatAccuracyBody')}
+                </p>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-3">
               <span className="inline-flex items-center gap-2 text-sm font-semibold">
                 <CheckCircle2 className="size-4 text-emerald-600" />
@@ -150,11 +164,23 @@ function FeedbackCard({
                   className={`rounded-full px-3 py-1 text-xs font-semibold ${
                     word.status === 'correct'
                       ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-orange-100 text-orange-900'
+                      : word.status === 'omitted'
+                        ? 'bg-red-100 text-red-800'
+                        : word.status === 'extra'
+                          ? 'bg-slate-100 text-slate-700'
+                          : 'bg-orange-100 text-orange-900'
                   }`}
-                  title={`${Math.round(word.score)}/100`}
+                  title={t(
+                    word.status === 'correct'
+                      ? 'heardClearly'
+                      : word.status === 'omitted'
+                        ? 'missingWord'
+                        : word.status === 'extra'
+                          ? 'extraWord'
+                          : 'tryAgainWord',
+                  )}
                 >
-                  {word.word} · {Math.round(word.score)}
+                  {word.word}
                 </span>
               ))}
             </div>
