@@ -14,7 +14,7 @@ const configSchema = z.object({
   ASR_PROVIDER: z.enum(['mock', 'streaming']).default('mock'),
   LLM_PROVIDER: z.enum(['mock', 'compatible', 'gemini']).default('mock'),
   TTS_PROVIDER: z.enum(['mock', 'streaming']).default('mock'),
-  PRONUNCIATION_PROVIDER: z.enum(['mock', 'azure']).default('mock'),
+  PRONUNCIATION_PROVIDER: z.enum(['mock', 'azure', 'deepgram']).default('mock'),
   PRONUNCIATION_LOCALE: z
     .string()
     .regex(/^[a-z]{2}-[A-Z]{2}$/u)
@@ -25,11 +25,14 @@ const configSchema = z.object({
     .string()
     .regex(/^[a-z0-9-]+$/u)
     .optional(),
+  PRONUNCIATION_URL: z.url().optional(),
+  PRONUNCIATION_MODEL: z.string().min(1).optional(),
   PRONUNCIATION_FALLBACK_API_KEY: z.string().min(1).optional(),
   PRONUNCIATION_FALLBACK_REGION: z
     .string()
     .regex(/^[a-z0-9-]+$/u)
     .optional(),
+  PRONUNCIATION_FALLBACK_URL: z.url().optional(),
   MOCK_ASR_TRANSCRIPT: z.string().min(1).default('I would like to practise speaking English.'),
   ASR_STREAM_URL: z.url().optional(),
   ASR_API_KEY: z.string().min(1).optional(),
@@ -57,10 +60,31 @@ const configSchema = z.object({
 export type RealtimeConfig = z.infer<typeof configSchema> & { SESSION_STORE: 'memory' | 'redis' }
 
 export function readConfig(environment: NodeJS.ProcessEnv = process.env): RealtimeConfig {
+  const pronunciationProvider =
+    environment.PRONUNCIATION_PROVIDER ??
+    (environment.ASR_PROVIDER === 'streaming' && environment.ASR_API_KEY ? 'deepgram' : undefined)
   const config = configSchema.parse({
     ...environment,
-    PRONUNCIATION_API_KEY: environment.PRONUNCIATION_API_KEY ?? environment.AZURE_SPEECH_KEY,
+    PRONUNCIATION_PROVIDER: pronunciationProvider,
+    PRONUNCIATION_API_KEY:
+      environment.PRONUNCIATION_API_KEY ??
+      environment.AZURE_SPEECH_KEY ??
+      (pronunciationProvider === 'deepgram' ? environment.ASR_API_KEY : undefined),
     PRONUNCIATION_REGION: environment.PRONUNCIATION_REGION ?? environment.AZURE_SPEECH_REGION,
+    PRONUNCIATION_URL:
+      environment.PRONUNCIATION_URL ??
+      (pronunciationProvider === 'deepgram'
+        ? (environment.ASR_STREAM_URL ?? 'https://api.in.deepgram.com/v1/listen')
+        : undefined),
+    PRONUNCIATION_MODEL:
+      environment.PRONUNCIATION_MODEL ??
+      (pronunciationProvider === 'deepgram' ? (environment.ASR_MODEL ?? 'nova-3') : undefined),
+    PRONUNCIATION_FALLBACK_API_KEY:
+      environment.PRONUNCIATION_FALLBACK_API_KEY ??
+      (pronunciationProvider === 'deepgram' ? environment.ASR_FALLBACK_API_KEY : undefined),
+    PRONUNCIATION_FALLBACK_URL:
+      environment.PRONUNCIATION_FALLBACK_URL ??
+      (pronunciationProvider === 'deepgram' ? environment.ASR_FALLBACK_STREAM_URL : undefined),
   })
   const sessionStore = config.SESSION_STORE ?? (config.NODE_ENV === 'test' ? 'memory' : 'redis')
 
@@ -88,8 +112,13 @@ export function readConfig(environment: NodeJS.ProcessEnv = process.env): Realti
       throw new Error('Production requires configured fallback providers')
     }
     if (!config.QSTASH_TOKEN) throw new Error('Production requires the durable feedback queue')
-    if (!config.PRONUNCIATION_FALLBACK_API_KEY || !config.PRONUNCIATION_FALLBACK_REGION) {
-      throw new Error('Production pronunciation assessment requires a configured fallback')
+    if (
+      !config.PRONUNCIATION_FALLBACK_API_KEY ||
+      (config.PRONUNCIATION_PROVIDER === 'azure'
+        ? !config.PRONUNCIATION_FALLBACK_REGION
+        : !config.PRONUNCIATION_FALLBACK_URL)
+    ) {
+      throw new Error('Production repeat assessment requires a configured fallback')
     }
   }
   if (
@@ -112,6 +141,12 @@ export function readConfig(environment: NodeJS.ProcessEnv = process.env): Realti
     (!config.PRONUNCIATION_API_KEY || !config.PRONUNCIATION_REGION)
   ) {
     throw new Error('Pronunciation assessment requires its API key and region')
+  }
+  if (
+    config.PRONUNCIATION_PROVIDER === 'deepgram' &&
+    (!config.PRONUNCIATION_API_KEY || !config.PRONUNCIATION_URL || !config.PRONUNCIATION_MODEL)
+  ) {
+    throw new Error('Repeat accuracy assessment requires its API key, URL, and model')
   }
   if (
     config.TTS_PROVIDER === 'streaming' &&

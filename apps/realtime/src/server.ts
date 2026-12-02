@@ -19,6 +19,7 @@ import Fastify, { LogController } from 'fastify'
 import { WebSocket } from 'ws'
 
 import { AzurePronunciationAssessmentAdapter } from './adapters/azure-pronunciation.js'
+import { DeepgramRepeatAssessmentAdapter } from './adapters/deepgram-repeat-assessment.js'
 import {
   MockConversationAdapter,
   MockRecognitionAdapter,
@@ -147,21 +148,39 @@ function defaultDependencies(config: RealtimeConfig): ServerDependencies {
       )
     : primarySpeech
 
-  const primaryPronunciation =
-    config.PRONUNCIATION_PROVIDER === 'mock'
-      ? new MockPronunciationAssessmentAdapter()
-      : new AzurePronunciationAssessmentAdapter({
-          apiKey: required(config.PRONUNCIATION_API_KEY, 'PRONUNCIATION_API_KEY'),
-          region: required(config.PRONUNCIATION_REGION, 'PRONUNCIATION_REGION'),
-        })
-  const pronunciation = config.PRONUNCIATION_FALLBACK_REGION
-    ? new FailoverPronunciationAssessmentAdapter(
-        primaryPronunciation,
-        new AzurePronunciationAssessmentAdapter({
-          apiKey: required(config.PRONUNCIATION_FALLBACK_API_KEY, 'PRONUNCIATION_FALLBACK_API_KEY'),
-          region: config.PRONUNCIATION_FALLBACK_REGION,
-        }),
-      )
+  const primaryPronunciation = (() => {
+    if (config.PRONUNCIATION_PROVIDER === 'mock') {
+      return new MockPronunciationAssessmentAdapter()
+    }
+    if (config.PRONUNCIATION_PROVIDER === 'deepgram') {
+      return new DeepgramRepeatAssessmentAdapter({
+        url: required(config.PRONUNCIATION_URL, 'PRONUNCIATION_URL'),
+        apiKey: required(config.PRONUNCIATION_API_KEY, 'PRONUNCIATION_API_KEY'),
+        model: required(config.PRONUNCIATION_MODEL, 'PRONUNCIATION_MODEL'),
+      })
+    }
+    return new AzurePronunciationAssessmentAdapter({
+      apiKey: required(config.PRONUNCIATION_API_KEY, 'PRONUNCIATION_API_KEY'),
+      region: required(config.PRONUNCIATION_REGION, 'PRONUNCIATION_REGION'),
+    })
+  })()
+  const pronunciationFallback = (() => {
+    if (config.PRONUNCIATION_PROVIDER === 'azure' && config.PRONUNCIATION_FALLBACK_REGION) {
+      return new AzurePronunciationAssessmentAdapter({
+        apiKey: required(config.PRONUNCIATION_FALLBACK_API_KEY, 'PRONUNCIATION_FALLBACK_API_KEY'),
+        region: config.PRONUNCIATION_FALLBACK_REGION,
+      })
+    }
+    if (config.PRONUNCIATION_PROVIDER === 'deepgram' && config.PRONUNCIATION_FALLBACK_URL) {
+      return new DeepgramRepeatAssessmentAdapter({
+        url: config.PRONUNCIATION_FALLBACK_URL,
+        apiKey: required(config.PRONUNCIATION_FALLBACK_API_KEY, 'PRONUNCIATION_FALLBACK_API_KEY'),
+        model: required(config.PRONUNCIATION_MODEL, 'PRONUNCIATION_MODEL'),
+      })
+    }
+  })()
+  const pronunciation = pronunciationFallback
+    ? new FailoverPronunciationAssessmentAdapter(primaryPronunciation, pronunciationFallback)
     : primaryPronunciation
 
   return {

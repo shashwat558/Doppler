@@ -50,6 +50,7 @@ describe('pronunciation assessment adapter', () => {
     })
 
     expect(output.result).toMatchObject({
+      assessmentMethod: 'pronunciation',
       overallScore: 7.5,
       accuracyScore: 82,
       words: [

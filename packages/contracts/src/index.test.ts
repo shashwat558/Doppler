@@ -91,6 +91,7 @@ describe('shared contracts', () => {
 
     expect(
       pronunciationResultSchema.parse({
+        assessmentMethod: 'pronunciation',
         overallScore: 8,
         accuracyScore: 89,
         fluencyScore: 85,
@@ -101,6 +102,7 @@ describe('shared contracts', () => {
 
     expect(() =>
       pronunciationResultSchema.parse({
+        assessmentMethod: 'pronunciation',
         overallScore: 9.2,
         accuracyScore: 101,
         fluencyScore: 85,

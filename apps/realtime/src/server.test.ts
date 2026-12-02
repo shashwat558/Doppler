@@ -164,6 +164,23 @@ describe('realtime service', () => {
     )
   })
 
+  it('reuses streaming recognition configuration for repeat accuracy', () => {
+    expect(
+      readConfig({
+        NODE_ENV: 'test',
+        ASR_PROVIDER: 'streaming',
+        ASR_API_KEY: 'test-key',
+        ASR_STREAM_URL: 'wss://api.in.deepgram.com/v1/listen',
+        ASR_MODEL: 'nova-3',
+      }),
+    ).toMatchObject({
+      PRONUNCIATION_PROVIDER: 'deepgram',
+      PRONUNCIATION_API_KEY: 'test-key',
+      PRONUNCIATION_URL: 'wss://api.in.deepgram.com/v1/listen',
+      PRONUNCIATION_MODEL: 'nova-3',
+    })
+  })
+
   it('streams an authenticated turn and resumes ordered events', async () => {
     const eventStore = new MemorySessionEventStore()
     const testDependencies = dependencies(eventStore)

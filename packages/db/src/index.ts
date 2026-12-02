@@ -518,6 +518,7 @@ export async function completePronunciationAttempt(
       .update(schema.pronunciationAttempts)
       .set({
         status: 'ready',
+        assessmentMethod: result.assessmentMethod,
         overallScore: result.overallScore,
         accuracyScore: result.accuracyScore,
         fluencyScore: result.fluencyScore,
@@ -538,13 +539,15 @@ export async function completePronunciationAttempt(
       .returning()
     if (!attempt) throw new Error('Pronunciation attempt was not found or already completed')
 
-    await tx
-      .update(schema.turnFeedback)
-      .set({
-        pronunciationScore: sql`greatest(coalesce(${schema.turnFeedback.pronunciationScore}, 0), ${result.overallScore})`,
-        updatedAt: new Date(),
-      })
-      .where(eq(schema.turnFeedback.turnId, attempt.turnId))
+    if (result.assessmentMethod === 'pronunciation') {
+      await tx
+        .update(schema.turnFeedback)
+        .set({
+          pronunciationScore: sql`greatest(coalesce(${schema.turnFeedback.pronunciationScore}, 0), ${result.overallScore})`,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.turnFeedback.turnId, attempt.turnId))
+    }
     return attempt
   })
 }

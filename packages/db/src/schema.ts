@@ -194,6 +194,7 @@ export const pronunciationAttempts = pgTable(
     attemptNumber: integer('attempt_number').notNull(),
     status: text('status').$type<'processing' | 'ready' | 'failed'>().notNull(),
     referenceText: text('reference_text').notNull(),
+    assessmentMethod: text('assessment_method').$type<'pronunciation' | 'transcript_match'>(),
     overallScore: numeric('overall_score', { precision: 2, scale: 1, mode: 'number' }),
     accuracyScore: numeric('accuracy_score', { precision: 5, scale: 2, mode: 'number' }),
     fluencyScore: numeric('fluency_score', { precision: 5, scale: 2, mode: 'number' }),

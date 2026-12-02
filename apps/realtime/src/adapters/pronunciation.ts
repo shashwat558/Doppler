@@ -51,6 +51,7 @@ export class MockPronunciationAssessmentAdapter implements PronunciationAssessme
 
     return {
       result: pronunciationResultSchema.parse({
+        assessmentMethod: 'transcript_match',
         overallScore: 8,
         accuracyScore: 88,
         fluencyScore: 86,

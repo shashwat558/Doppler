@@ -179,6 +179,7 @@ describe('identity webhook inbox', () => {
     await completePronunciationAttempt(
       pronunciationAttemptId,
       {
+        assessmentMethod: 'pronunciation',
         overallScore: 8,
         accuracyScore: 90,
         fluencyScore: 84,
@@ -199,7 +200,32 @@ describe('identity webhook inbox', () => {
       pronunciationScore: 8,
     })
 
-    for (let attemptNumber = 2; attemptNumber <= 5; attemptNumber += 1) {
+    const repeatAttemptId = crypto.randomUUID()
+    await expect(
+      startPronunciationAttempt({
+        id: repeatAttemptId,
+        turnId: firstTurn.id,
+        sessionId: firstSession.id,
+      }),
+    ).resolves.toMatchObject({ attemptNumber: 2 })
+    await completePronunciationAttempt(
+      repeatAttemptId,
+      {
+        assessmentMethod: 'transcript_match',
+        overallScore: 9,
+        accuracyScore: 99,
+        fluencyScore: 100,
+        completenessScore: 100,
+        words: [{ word: 'Here', score: 99, status: 'correct', phonemes: [] }],
+      },
+      'transcript-match:test-model',
+      24_000,
+    )
+    await expect(getTurnFeedbackForIdentity(firstTurn.id, sessionClerkId)).resolves.toMatchObject({
+      pronunciationScore: 8,
+    })
+
+    for (let attemptNumber = 3; attemptNumber <= 5; attemptNumber += 1) {
       await expect(
         startPronunciationAttempt({
           id: crypto.randomUUID(),

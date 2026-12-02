@@ -138,13 +138,14 @@ export const pronunciationPhonemeScoreSchema = z.object({
 export const pronunciationWordScoreSchema = z.object({
   word: z.string().min(1).max(80),
   score: z.number().min(0).max(100),
-  status: z.enum(['correct', 'needs_practice', 'omitted']),
+  status: z.enum(['correct', 'needs_practice', 'omitted', 'extra']),
   phonemes: z.array(pronunciationPhonemeScoreSchema).max(32).default([]),
 })
 
 export type PronunciationWordScore = z.infer<typeof pronunciationWordScoreSchema>
 
 export const pronunciationResultSchema = z.object({
+  assessmentMethod: z.enum(['pronunciation', 'transcript_match']),
   overallScore: scoreSchema,
   accuracyScore: z.number().min(0).max(100),
   fluencyScore: z.number().min(0).max(100),
