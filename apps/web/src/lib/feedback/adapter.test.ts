@@ -2,7 +2,11 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { MockTurnFeedbackAdapter, StructuredTurnFeedbackAdapter } from './adapter'
+import {
+  CircuitBreakerTurnFeedbackAdapter,
+  MockTurnFeedbackAdapter,
+  StructuredTurnFeedbackAdapter,
+} from './adapter'
 import { readFeedbackEnvironment } from './config'
 
 const input = {
@@ -78,5 +82,25 @@ describe('turn feedback adapter', () => {
         NEXT_PUBLIC_APP_URL: 'https://speak.example.test',
       }),
     ).toThrow('fallback provider')
+  })
+
+  it('opens the provider circuit after repeated failures', async () => {
+    const generate = vi.fn().mockRejectedValue(new Error('provider unavailable'))
+    let now = 1_000
+    const adapter = new CircuitBreakerTurnFeedbackAdapter(
+      { model: 'failing-model', generate },
+      2,
+      30_000,
+      () => now,
+    )
+
+    await expect(adapter.generate(input)).rejects.toThrow('provider unavailable')
+    await expect(adapter.generate(input)).rejects.toThrow('provider unavailable')
+    await expect(adapter.generate(input)).rejects.toThrow('circuit is open')
+    expect(generate).toHaveBeenCalledTimes(2)
+
+    now += 30_001
+    await expect(adapter.generate(input)).rejects.toThrow('provider unavailable')
+    expect(generate).toHaveBeenCalledTimes(3)
   })
 })

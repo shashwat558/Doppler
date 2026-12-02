@@ -17,6 +17,7 @@ const jobSchema = z.object({ turnId: z.uuid() })
 
 export async function POST(request: Request) {
   const body = await request.text()
+  let claimed = false
   try {
     if (!(await verifyFeedbackJobRequest(request, body, '/api/jobs/feedback/turn'))) {
       return NextResponse.json({ error: 'Invalid job signature' }, { status: 401 })
@@ -49,8 +50,6 @@ export async function POST(request: Request) {
     }
     if (existing.status === 'ready') return NextResponse.json({ processed: true, duplicate: true })
 
-    const claimed = await markTurnFeedbackProcessing(job.data.turnId)
-    if (!claimed) return NextResponse.json({ processed: true, duplicate: true })
     const input = await getTurnFeedbackInput(job.data.turnId)
     if (!input) {
       return NextResponse.json(
@@ -58,12 +57,15 @@ export async function POST(request: Request) {
         { status: 489, headers: { 'Upstash-NonRetryable-Error': 'true' } },
       )
     }
+    const processing = await markTurnFeedbackProcessing(job.data.turnId)
+    if (!processing) return NextResponse.json({ processed: true, duplicate: true })
+    claimed = true
     const adapter = buildTurnFeedbackAdapter()
     const feedback = await adapter.generate(input)
     await completeTurnFeedback(job.data.turnId, feedback, adapter.model)
     return NextResponse.json({ processed: true })
   } catch (error) {
-    await failTurnFeedback(job.data.turnId, 'generation_failed')
+    if (claimed) await failTurnFeedback(job.data.turnId, 'generation_failed')
     console.error('Turn feedback generation failed', {
       turnId: job.data.turnId,
       error: error instanceof Error ? error.message : 'Unknown error',

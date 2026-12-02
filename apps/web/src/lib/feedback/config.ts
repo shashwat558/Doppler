@@ -27,6 +27,9 @@ export function readFeedbackEnvironment(
   ) {
     throw new Error('Structured feedback requires its URL, API key, and model')
   }
+  if (config.NODE_ENV === 'production' && config.FEEDBACK_PROVIDER === 'mock') {
+    throw new Error('Production feedback requires a structured provider')
+  }
   if (
     config.NODE_ENV === 'production' &&
     (!config.FEEDBACK_LLM_FALLBACK_URL ||

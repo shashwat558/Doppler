@@ -221,22 +221,67 @@ class FailoverTurnFeedbackAdapter implements TurnFeedbackAdapter {
   }
 }
 
-export function buildTurnFeedbackAdapter(
-  environment: FeedbackEnvironment = readFeedbackEnvironment(),
-): TurnFeedbackAdapter {
+export class CircuitBreakerTurnFeedbackAdapter implements TurnFeedbackAdapter {
+  private consecutiveFailures = 0
+  private openedUntil = 0
+
+  constructor(
+    private readonly delegate: TurnFeedbackAdapter,
+    private readonly failureThreshold = 3,
+    private readonly cooldownMs = 30_000,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  get model() {
+    return this.delegate.model
+  }
+
+  async generate(input: TurnFeedbackInput) {
+    if (this.openedUntil > this.now()) throw new Error('Feedback provider circuit is open')
+    try {
+      const result = await this.delegate.generate(input)
+      this.consecutiveFailures = 0
+      this.openedUntil = 0
+      return result
+    } catch (error) {
+      this.consecutiveFailures += 1
+      if (this.consecutiveFailures >= this.failureThreshold) {
+        this.openedUntil = this.now() + this.cooldownMs
+      }
+      throw error
+    }
+  }
+}
+
+let defaultAdapter: TurnFeedbackAdapter | undefined
+
+function createTurnFeedbackAdapter(environment: FeedbackEnvironment): TurnFeedbackAdapter {
   if (environment.FEEDBACK_PROVIDER === 'mock') return new MockTurnFeedbackAdapter()
-  const primary = new StructuredTurnFeedbackAdapter({
-    url: required(environment.FEEDBACK_LLM_URL, 'FEEDBACK_LLM_URL'),
-    apiKey: required(environment.FEEDBACK_LLM_API_KEY, 'FEEDBACK_LLM_API_KEY'),
-    model: required(environment.FEEDBACK_LLM_MODEL, 'FEEDBACK_LLM_MODEL'),
-  })
+  const primary = new CircuitBreakerTurnFeedbackAdapter(
+    new StructuredTurnFeedbackAdapter({
+      url: required(environment.FEEDBACK_LLM_URL, 'FEEDBACK_LLM_URL'),
+      apiKey: required(environment.FEEDBACK_LLM_API_KEY, 'FEEDBACK_LLM_API_KEY'),
+      model: required(environment.FEEDBACK_LLM_MODEL, 'FEEDBACK_LLM_MODEL'),
+    }),
+  )
   if (!environment.FEEDBACK_LLM_FALLBACK_URL) return primary
   return new FailoverTurnFeedbackAdapter(
     primary,
-    new StructuredTurnFeedbackAdapter({
-      url: environment.FEEDBACK_LLM_FALLBACK_URL,
-      apiKey: required(environment.FEEDBACK_LLM_FALLBACK_API_KEY, 'FEEDBACK_LLM_FALLBACK_API_KEY'),
-      model: required(environment.FEEDBACK_LLM_FALLBACK_MODEL, 'FEEDBACK_LLM_FALLBACK_MODEL'),
-    }),
+    new CircuitBreakerTurnFeedbackAdapter(
+      new StructuredTurnFeedbackAdapter({
+        url: environment.FEEDBACK_LLM_FALLBACK_URL,
+        apiKey: required(
+          environment.FEEDBACK_LLM_FALLBACK_API_KEY,
+          'FEEDBACK_LLM_FALLBACK_API_KEY',
+        ),
+        model: required(environment.FEEDBACK_LLM_FALLBACK_MODEL, 'FEEDBACK_LLM_FALLBACK_MODEL'),
+      }),
+    ),
   )
+}
+
+export function buildTurnFeedbackAdapter(environment?: FeedbackEnvironment): TurnFeedbackAdapter {
+  if (environment) return createTurnFeedbackAdapter(environment)
+  defaultAdapter ??= createTurnFeedbackAdapter(readFeedbackEnvironment())
+  return defaultAdapter
 }
