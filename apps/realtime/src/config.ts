@@ -14,6 +14,12 @@ const configSchema = z.object({
   ASR_PROVIDER: z.enum(['mock', 'streaming']).default('mock'),
   LLM_PROVIDER: z.enum(['mock', 'compatible']).default('mock'),
   TTS_PROVIDER: z.enum(['mock', 'streaming']).default('mock'),
+  PRONUNCIATION_PROVIDER: z.literal('mock').default('mock'),
+  PRONUNCIATION_LOCALE: z
+    .string()
+    .regex(/^[a-z]{2}-[A-Z]{2}$/u)
+    .default('en-IN'),
+  PRONUNCIATION_MAX_AUDIO_SECONDS: z.coerce.number().int().min(3).max(30).default(15),
   MOCK_ASR_TRANSCRIPT: z.string().min(1).default('I would like to practise speaking English.'),
   ASR_STREAM_URL: z.url().optional(),
   ASR_API_KEY: z.string().min(1).optional(),
@@ -49,9 +55,10 @@ export function readConfig(environment: NodeJS.ProcessEnv = process.env): Realti
     if (
       config.ASR_PROVIDER === 'mock' ||
       config.LLM_PROVIDER === 'mock' ||
-      config.TTS_PROVIDER === 'mock'
+      config.TTS_PROVIDER === 'mock' ||
+      config.PRONUNCIATION_PROVIDER === 'mock'
     ) {
-      throw new Error('Production requires configured streaming providers')
+      throw new Error('Production requires configured speech and assessment providers')
     }
     if (
       !config.ASR_FALLBACK_STREAM_URL ||

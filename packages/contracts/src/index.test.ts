@@ -4,6 +4,7 @@ import {
   healthResponseSchema,
   localeSchema,
   practiceSessionRequestSchema,
+  pronunciationResultSchema,
   realtimeClientMessageSchema,
   realtimeServerEventSchema,
   scenarioKindSchema,
@@ -74,5 +75,38 @@ describe('shared contracts', () => {
         encouragement: 'Good clear timing word.',
       }),
     ).toThrow('Original markup')
+  })
+
+  it('validates bounded pronunciation results and retry messages', () => {
+    const attemptId = crypto.randomUUID()
+    const turnId = crypto.randomUUID()
+    expect(
+      realtimeClientMessageSchema.parse({
+        type: 'pronunciation.start',
+        attemptId,
+        turnId,
+        format: { encoding: 'linear16', sampleRate: 16_000, channels: 1 },
+      }),
+    ).toMatchObject({ attemptId, turnId })
+
+    expect(
+      pronunciationResultSchema.parse({
+        overallScore: 8,
+        accuracyScore: 89,
+        fluencyScore: 85,
+        completenessScore: 100,
+        words: [{ word: 'Hello', score: 89, status: 'correct', phonemes: [] }],
+      }),
+    ).toMatchObject({ overallScore: 8 })
+
+    expect(() =>
+      pronunciationResultSchema.parse({
+        overallScore: 9.2,
+        accuracyScore: 101,
+        fluencyScore: 85,
+        completenessScore: 100,
+        words: [{ word: 'Hello', score: 89, status: 'correct' }],
+      }),
+    ).toThrow()
   })
 })

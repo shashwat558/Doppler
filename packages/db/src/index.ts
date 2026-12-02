@@ -1,5 +1,9 @@
 import { and, eq, inArray, lt, lte, sql } from 'drizzle-orm'
-import type { SessionFeedbackPayload, TurnFeedbackPayload } from '@avela/contracts'
+import type {
+  PronunciationResult,
+  SessionFeedbackPayload,
+  TurnFeedbackPayload,
+} from '@avela/contracts'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 
@@ -426,6 +430,141 @@ export async function getSessionFeedbackForIdentity(sessionId: string, clerkId: 
     .innerJoin(schema.users, eq(schema.practiceSessions.userId, schema.users.id))
     .where(and(eq(schema.sessionFeedback.sessionId, sessionId), eq(schema.users.clerkId, clerkId)))
   return result?.feedback
+}
+
+export class PronunciationTargetUnavailableError extends Error {
+  constructor() {
+    super('The corrected sentence is not ready for pronunciation practice')
+    this.name = 'PronunciationTargetUnavailableError'
+  }
+}
+
+export class PronunciationAttemptLimitError extends Error {
+  constructor() {
+    super('The pronunciation retry limit has been reached')
+    this.name = 'PronunciationAttemptLimitError'
+  }
+}
+
+export interface StartPronunciationAttemptInput {
+  id: string
+  turnId: string
+  sessionId: string
+}
+
+/** Reserve one of five attempts and resolve the trusted correction server-side. */
+export async function startPronunciationAttempt(input: StartPronunciationAttemptInput) {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.turnId}))`)
+
+    const [target] = await tx
+      .select({
+        referenceText: schema.turnFeedback.correctedSentence,
+      })
+      .from(schema.turnFeedback)
+      .innerJoin(schema.turns, eq(schema.turnFeedback.turnId, schema.turns.id))
+      .innerJoin(schema.practiceSessions, eq(schema.turns.sessionId, schema.practiceSessions.id))
+      .where(
+        and(
+          eq(schema.turnFeedback.turnId, input.turnId),
+          eq(schema.turnFeedback.status, 'ready'),
+          eq(schema.turns.speaker, 'learner'),
+          eq(schema.practiceSessions.id, input.sessionId),
+        ),
+      )
+
+    if (!target?.referenceText) throw new PronunciationTargetUnavailableError()
+
+    const [existing] = await tx
+      .select()
+      .from(schema.pronunciationAttempts)
+      .where(eq(schema.pronunciationAttempts.id, input.id))
+    if (existing) {
+      if (existing.turnId !== input.turnId) throw new PronunciationTargetUnavailableError()
+      return {
+        isNew: false,
+        attemptNumber: existing.attemptNumber,
+        referenceText: target.referenceText,
+      }
+    }
+
+    const [attemptCount] = await tx
+      .select({ value: sql<number>`count(*)::int` })
+      .from(schema.pronunciationAttempts)
+      .where(eq(schema.pronunciationAttempts.turnId, input.turnId))
+    const attemptNumber = (attemptCount?.value ?? 0) + 1
+    if (attemptNumber > 5) throw new PronunciationAttemptLimitError()
+
+    await tx.insert(schema.pronunciationAttempts).values({
+      id: input.id,
+      turnId: input.turnId,
+      attemptNumber,
+      status: 'processing',
+      referenceText: target.referenceText,
+    })
+
+    return { isNew: true, attemptNumber, referenceText: target.referenceText }
+  })
+}
+
+export async function completePronunciationAttempt(
+  id: string,
+  result: PronunciationResult,
+  providerModel: string,
+  audioBytes: number,
+) {
+  return db.transaction(async (tx) => {
+    const [attempt] = await tx
+      .update(schema.pronunciationAttempts)
+      .set({
+        status: 'ready',
+        overallScore: result.overallScore,
+        accuracyScore: result.accuracyScore,
+        fluencyScore: result.fluencyScore,
+        completenessScore: result.completenessScore,
+        wordScores: result.words,
+        providerModel,
+        audioBytes,
+        lastErrorCode: null,
+        completedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(schema.pronunciationAttempts.id, id),
+          eq(schema.pronunciationAttempts.status, 'processing'),
+        ),
+      )
+      .returning()
+    if (!attempt) throw new Error('Pronunciation attempt was not found or already completed')
+
+    await tx
+      .update(schema.turnFeedback)
+      .set({
+        pronunciationScore: sql`greatest(coalesce(${schema.turnFeedback.pronunciationScore}, 0), ${result.overallScore})`,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.turnFeedback.turnId, attempt.turnId))
+    return attempt
+  })
+}
+
+export async function failPronunciationAttempt(id: string, errorCode: string, audioBytes: number) {
+  await db
+    .update(schema.pronunciationAttempts)
+    .set({
+      status: 'failed',
+      audioBytes,
+      lastErrorCode: errorCode,
+      completedAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(schema.pronunciationAttempts.id, id),
+        eq(schema.pronunciationAttempts.status, 'processing'),
+      ),
+    )
 }
 
 export async function closeDatabaseConnection() {

@@ -4,7 +4,16 @@ import {
   type RealtimeClientMessage,
   type RealtimeServerEvent,
 } from '@avela/contracts'
-import { completePracticeSession, markPracticeSessionActive, persistFinalTurn } from '@avela/db'
+import {
+  completePracticeSession,
+  completePronunciationAttempt,
+  failPronunciationAttempt,
+  markPracticeSessionActive,
+  persistFinalTurn,
+  PronunciationAttemptLimitError,
+  PronunciationTargetUnavailableError,
+  startPronunciationAttempt,
+} from '@avela/db'
 import websocket from '@fastify/websocket'
 import Fastify, { LogController } from 'fastify'
 import { WebSocket } from 'ws'
@@ -22,6 +31,10 @@ import {
 } from './adapters/failover.js'
 import { StreamingRecognitionAdapter } from './adapters/streaming-recognition.js'
 import { StreamingSpeechAdapter } from './adapters/streaming-speech.js'
+import {
+  MockPronunciationAssessmentAdapter,
+  type PronunciationAssessmentAdapter,
+} from './adapters/pronunciation.js'
 import type {
   ConversationAdapter,
   RecognitionAdapter,
@@ -42,6 +55,13 @@ interface PersistenceAdapter {
   markActive(sessionId: string, sequence: number): Promise<void>
   persistTurn(input: Parameters<typeof persistFinalTurn>[0]): Promise<unknown>
   complete(sessionId: string, sequence: number): Promise<void>
+  startPronunciation(input: Parameters<typeof startPronunciationAttempt>[0]): Promise<{
+    isNew: boolean
+    attemptNumber: number
+    referenceText: string
+  }>
+  completePronunciation(...input: Parameters<typeof completePronunciationAttempt>): Promise<unknown>
+  failPronunciation(...input: Parameters<typeof failPronunciationAttempt>): Promise<void>
 }
 
 function required(value: string | undefined, name: string) {
@@ -54,6 +74,7 @@ export interface ServerDependencies {
   recognition: RecognitionAdapter
   conversation: ConversationAdapter
   speech: SpeechSynthesisAdapter
+  pronunciation: PronunciationAssessmentAdapter
   feedback: FeedbackDispatcher
   persistence: PersistenceAdapter
 }
@@ -124,11 +145,15 @@ function defaultDependencies(config: RealtimeConfig): ServerDependencies {
     recognition,
     conversation,
     speech,
+    pronunciation: new MockPronunciationAssessmentAdapter(),
     feedback: new DurableFeedbackDispatcher(config),
     persistence: {
       markActive: markPracticeSessionActive,
       persistTurn: persistFinalTurn,
       complete: completePracticeSession,
+      startPronunciation: startPronunciationAttempt,
+      completePronunciation: completePronunciationAttempt,
+      failPronunciation: failPronunciationAttempt,
     },
   }
 }
@@ -174,6 +199,18 @@ export function buildServer(
       let activeTurnId: string | undefined
       let recognitionTurn: RecognitionTurn | undefined
       let turnAbortController: AbortController | undefined
+      let pronunciationAttempt:
+        | {
+            id: string
+            turnId: string
+            attemptNumber: number
+            referenceText: string
+            chunks: Uint8Array[]
+            audioBytes: number
+            controller: AbortController
+          }
+        | undefined
+      let pronunciationAssessmentController: AbortController | undefined
       let processing = Promise.resolve()
       let history: Array<{ role: 'learner' | 'tutor'; text: string }> = []
       let conversationContext: { scenario: string; customTopic?: string } = {
@@ -268,7 +305,7 @@ export function buildServer(
       const handleAudioStart = async (
         message: Extract<RealtimeClientMessage, { type: 'audio.start' }>,
       ) => {
-        if (activeTurnId) {
+        if (activeTurnId || pronunciationAttempt || pronunciationAssessmentController) {
           await sendError('not_ready', 'Finish the current turn before starting another.', true)
           return
         }
@@ -285,6 +322,140 @@ export function buildServer(
             })
           },
         })
+      }
+
+      const handlePronunciationStart = async (
+        message: Extract<RealtimeClientMessage, { type: 'pronunciation.start' }>,
+      ) => {
+        if (
+          !sessionId ||
+          activeTurnId ||
+          pronunciationAttempt ||
+          pronunciationAssessmentController ||
+          turnAbortController
+        ) {
+          await sendError(
+            'not_ready',
+            'Finish the current activity before trying the correction.',
+            true,
+          )
+          return
+        }
+
+        let reservation
+        try {
+          reservation = await dependencies.persistence.startPronunciation({
+            id: message.attemptId,
+            turnId: message.turnId,
+            sessionId,
+          })
+        } catch (error) {
+          if (error instanceof PronunciationAttemptLimitError) {
+            await sendError(
+              'pronunciation_limit',
+              'You have used all five attempts for this correction.',
+              false,
+            )
+            return
+          }
+          if (error instanceof PronunciationTargetUnavailableError) {
+            await sendError(
+              'pronunciation_target_unavailable',
+              'This correction is not ready for pronunciation practice.',
+              true,
+            )
+            return
+          }
+          throw error
+        }
+
+        if (!reservation.isNew) {
+          await sendError(
+            'pronunciation_unavailable',
+            'This pronunciation attempt has already been submitted.',
+            true,
+          )
+          return
+        }
+
+        pronunciationAttempt = {
+          id: message.attemptId,
+          turnId: message.turnId,
+          attemptNumber: reservation.attemptNumber,
+          referenceText: reservation.referenceText,
+          chunks: [],
+          audioBytes: 0,
+          controller: new AbortController(),
+        }
+        await sendStoredEvent({
+          type: 'pronunciation.started',
+          occurredAt: occurredNow(),
+          attemptId: message.attemptId,
+          turnId: message.turnId,
+          attemptNumber: reservation.attemptNumber,
+          referenceText: reservation.referenceText,
+        })
+      }
+
+      const handlePronunciationStop = async (
+        message: Extract<RealtimeClientMessage, { type: 'pronunciation.stop' }>,
+      ) => {
+        const attempt = pronunciationAttempt
+        if (!attempt || attempt.id !== message.attemptId) {
+          await sendError('turn_mismatch', 'The active pronunciation attempt did not match.', true)
+          return
+        }
+        pronunciationAttempt = undefined
+        pronunciationAssessmentController = attempt.controller
+
+        const audio = new Uint8Array(attempt.audioBytes)
+        let offset = 0
+        for (const chunk of attempt.chunks) {
+          audio.set(chunk, offset)
+          offset += chunk.byteLength
+        }
+
+        try {
+          const assessed = await dependencies.pronunciation.assess({
+            referenceText: attempt.referenceText,
+            locale: config.PRONUNCIATION_LOCALE,
+            audio,
+            signal: attempt.controller.signal,
+          })
+          await dependencies.persistence.completePronunciation(
+            attempt.id,
+            assessed.result,
+            assessed.providerModel,
+            attempt.audioBytes,
+          )
+          await sendStoredEvent({
+            type: 'pronunciation.result',
+            occurredAt: occurredNow(),
+            attemptId: attempt.id,
+            turnId: attempt.turnId,
+            attemptNumber: attempt.attemptNumber,
+            result: assessed.result,
+          })
+        } catch (error) {
+          await dependencies.persistence.failPronunciation(
+            attempt.id,
+            'assessment_unavailable',
+            attempt.audioBytes,
+          )
+          await sendError(
+            'pronunciation_unavailable',
+            'Pronunciation checking is temporarily unavailable. Please retry.',
+            true,
+          )
+          server.log.warn(
+            { error, sessionId, attemptId: attempt.id },
+            'pronunciation assessment failed',
+          )
+        } finally {
+          if (pronunciationAssessmentController === attempt.controller) {
+            pronunciationAssessmentController = undefined
+          }
+        }
       }
 
       const handleAudioStop = async (
@@ -451,11 +622,34 @@ export function buildServer(
               await sendError('internal_error', 'The turn hit an unexpected error.', true)
             })
             return
+          case 'pronunciation.start':
+            return handlePronunciationStart(message)
+          case 'pronunciation.stop':
+            void handlePronunciationStop(message).catch(async (error) => {
+              server.log.error({ error, sessionId }, 'pronunciation processing failed')
+              await sendError(
+                'internal_error',
+                'The pronunciation check hit an unexpected error.',
+                true,
+              )
+            })
+            return
           case 'tutor.interrupt':
             turnAbortController?.abort(new Error('Tutor response interrupted'))
             return
           case 'session.end': {
             turnAbortController?.abort(new Error('Session ended'))
+            pronunciationAssessmentController?.abort(new Error('Session ended'))
+            if (pronunciationAttempt) {
+              const attempt = pronunciationAttempt
+              pronunciationAttempt = undefined
+              attempt.controller.abort(new Error('Session ended'))
+              await dependencies.persistence.failPronunciation(
+                attempt.id,
+                'session_ended',
+                attempt.audioBytes,
+              )
+            }
             await recognitionTurn?.close()
             const ended = await sendStoredEvent({
               type: 'session.ended',
@@ -481,11 +675,38 @@ export function buildServer(
         processing = processing
           .then(async () => {
             if (isBinary) {
-              if (!sessionId || !recognitionTurn) {
+              if (!sessionId) {
                 await sendError('not_ready', 'Start a speaking turn before sending audio.', true)
                 return
               }
-              await recognitionTurn.write(new Uint8Array(data as Buffer))
+              const audio = new Uint8Array(data as Buffer)
+              if (pronunciationAttempt) {
+                const maximumBytes = config.PRONUNCIATION_MAX_AUDIO_SECONDS * 16_000 * 2
+                if (pronunciationAttempt.audioBytes + audio.byteLength > maximumBytes) {
+                  const attempt = pronunciationAttempt
+                  pronunciationAttempt = undefined
+                  attempt.controller.abort(new Error('Pronunciation audio limit exceeded'))
+                  await dependencies.persistence.failPronunciation(
+                    attempt.id,
+                    'audio_limit',
+                    attempt.audioBytes,
+                  )
+                  await sendError(
+                    'pronunciation_limit',
+                    `Pronunciation recordings can be up to ${config.PRONUNCIATION_MAX_AUDIO_SECONDS} seconds.`,
+                    true,
+                  )
+                  return
+                }
+                pronunciationAttempt.chunks.push(audio.slice())
+                pronunciationAttempt.audioBytes += audio.byteLength
+                return
+              }
+              if (!recognitionTurn) {
+                await sendError('not_ready', 'Start a speaking turn before sending audio.', true)
+                return
+              }
+              await recognitionTurn.write(audio)
               return
             }
 
@@ -524,7 +745,18 @@ export function buildServer(
       socket.once('close', () => {
         clearTimeout(authenticationTimer)
         turnAbortController?.abort(new Error('Connection closed'))
+        pronunciationAssessmentController?.abort(new Error('Connection closed'))
         void recognitionTurn?.close()
+        if (pronunciationAttempt) {
+          const attempt = pronunciationAttempt
+          pronunciationAttempt = undefined
+          attempt.controller.abort(new Error('Connection closed'))
+          void dependencies.persistence.failPronunciation(
+            attempt.id,
+            'connection_closed',
+            attempt.audioBytes,
+          )
+        }
       })
     })
   })

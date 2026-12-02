@@ -85,6 +85,18 @@ const audioStopSchema = z.object({
   turnId: z.uuid(),
 })
 
+const pronunciationStartSchema = z.object({
+  type: z.literal('pronunciation.start'),
+  attemptId: z.uuid(),
+  turnId: z.uuid(),
+  format: audioFormatSchema,
+})
+
+const pronunciationStopSchema = z.object({
+  type: z.literal('pronunciation.stop'),
+  attemptId: z.uuid(),
+})
+
 const tutorInterruptSchema = z.object({
   type: z.literal('tutor.interrupt'),
 })
@@ -102,6 +114,8 @@ export const realtimeClientMessageSchema = z.discriminatedUnion('type', [
   clientHelloSchema,
   audioStartSchema,
   audioStopSchema,
+  pronunciationStartSchema,
+  pronunciationStopSchema,
   tutorInterruptSchema,
   sessionEndSchema,
   pingSchema,
@@ -113,6 +127,32 @@ const sequencedEventSchema = z.object({
   sequence: z.number().int().positive(),
   occurredAt: z.string().datetime(),
 })
+
+const scoreSchema = z.number().min(0).max(9).multipleOf(0.5)
+
+export const pronunciationPhonemeScoreSchema = z.object({
+  phoneme: z.string().min(1).max(16),
+  score: z.number().min(0).max(100),
+})
+
+export const pronunciationWordScoreSchema = z.object({
+  word: z.string().min(1).max(80),
+  score: z.number().min(0).max(100),
+  status: z.enum(['correct', 'needs_practice', 'omitted']),
+  phonemes: z.array(pronunciationPhonemeScoreSchema).max(32).default([]),
+})
+
+export type PronunciationWordScore = z.infer<typeof pronunciationWordScoreSchema>
+
+export const pronunciationResultSchema = z.object({
+  overallScore: scoreSchema,
+  accuracyScore: z.number().min(0).max(100),
+  fluencyScore: z.number().min(0).max(100),
+  completenessScore: z.number().min(0).max(100),
+  words: z.array(pronunciationWordScoreSchema).min(1).max(80),
+})
+
+export type PronunciationResult = z.infer<typeof pronunciationResultSchema>
 
 export const realtimeServerEventSchema = z.discriminatedUnion('type', [
   sequencedEventSchema.extend({
@@ -159,6 +199,20 @@ export const realtimeServerEventSchema = z.discriminatedUnion('type', [
     tutorTurnId: z.uuid(),
   }),
   sequencedEventSchema.extend({
+    type: z.literal('pronunciation.started'),
+    attemptId: z.uuid(),
+    turnId: z.uuid(),
+    attemptNumber: z.number().int().min(1).max(5),
+    referenceText: z.string().min(1),
+  }),
+  sequencedEventSchema.extend({
+    type: z.literal('pronunciation.result'),
+    attemptId: z.uuid(),
+    turnId: z.uuid(),
+    attemptNumber: z.number().int().min(1).max(5),
+    result: pronunciationResultSchema,
+  }),
+  sequencedEventSchema.extend({
     type: z.literal('session.ended'),
   }),
   sequencedEventSchema.extend({
@@ -174,6 +228,9 @@ export const realtimeServerEventSchema = z.discriminatedUnion('type', [
       'asr_unavailable',
       'tutor_unavailable',
       'tts_unavailable',
+      'pronunciation_unavailable',
+      'pronunciation_limit',
+      'pronunciation_target_unavailable',
       'session_expired',
       'internal_error',
     ]),
@@ -198,8 +255,6 @@ export const feedbackCategorySchema = z.enum([
 ])
 
 export type FeedbackCategory = z.infer<typeof feedbackCategorySchema>
-
-const scoreSchema = z.number().min(0).max(9).multipleOf(0.5)
 
 export const feedbackScoresSchema = z.object({
   fluency: scoreSchema,

@@ -2,6 +2,7 @@
 
 import {
   practiceSessionResponseSchema,
+  type PronunciationResult,
   realtimeServerEventSchema,
   sessionFeedbackResponseSchema,
   type RealtimeServerEvent,
@@ -12,7 +13,16 @@ import {
   type TurnFeedbackResponse,
   turnFeedbackResponseSchema,
 } from '@avela/contracts'
-import { ArrowLeft, CircleStop, Headphones, LoaderCircle, Mic, PhoneOff } from 'lucide-react'
+import {
+  ArrowLeft,
+  CheckCircle2,
+  CircleStop,
+  Headphones,
+  LoaderCircle,
+  Mic,
+  PhoneOff,
+  RotateCcw,
+} from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -28,6 +38,13 @@ interface TranscriptItem {
   text: string
 }
 
+interface PronunciationUiState {
+  status: 'recording' | 'checking' | 'ready' | 'failed'
+  attemptId: string
+  attemptNumber?: number
+  result?: PronunciationResult
+}
+
 const scenarios: ScenarioKind[] = [
   'job_interview',
   'work_meeting',
@@ -36,13 +53,25 @@ const scenarios: ScenarioKind[] = [
   'custom',
 ]
 
-function FeedbackCard({ feedback }: { feedback: TurnFeedbackPayload }) {
+function FeedbackCard({
+  feedback,
+  pronunciation,
+  canPractice,
+  onStart,
+  onStop,
+}: {
+  feedback: TurnFeedbackPayload
+  pronunciation?: PronunciationUiState
+  canPractice: boolean
+  onStart: () => void
+  onStop: () => void
+}) {
   const t = useTranslations('practice.feedback')
   const scores = [
     ['fluency', feedback.scores.fluency],
     ['grammar', feedback.scores.grammar],
     ['vocabulary', feedback.scores.vocabulary],
-    ['pronunciation', feedback.scores.pronunciation],
+    ['pronunciation', pronunciation?.result?.overallScore ?? feedback.scores.pronunciation],
   ] as const
 
   return (
@@ -102,6 +131,71 @@ function FeedbackCard({ feedback }: { feedback: TurnFeedbackPayload }) {
         </ul>
       )}
       <p className="mt-4 text-sm font-medium text-[var(--focus)]">{feedback.encouragement}</p>
+      <div className="mt-4 border-t border-[var(--accent-strong)]/30 pt-4">
+        <p className="text-sm font-semibold">{t('sayAgainTitle')}</p>
+        <p className="mt-1 text-sm leading-6 text-[var(--ink-soft)]">{t('sayAgainBody')}</p>
+        {pronunciation?.status === 'ready' && pronunciation.result && (
+          <div className="mt-3 rounded-xl bg-white p-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2 text-sm font-semibold">
+                <CheckCircle2 className="size-4 text-emerald-600" />
+                {t('attemptResult', { number: pronunciation.attemptNumber ?? 1 })}
+              </span>
+              <span className="text-lg font-bold">{pronunciation.result.overallScore}/9</span>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2" aria-label={t('wordScores')}>
+              {pronunciation.result.words.map((word, index) => (
+                <span
+                  key={`${word.word}-${index}`}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                    word.status === 'correct'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-orange-100 text-orange-900'
+                  }`}
+                  title={`${Math.round(word.score)}/100`}
+                >
+                  {word.word} · {Math.round(word.score)}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        {pronunciation?.status === 'failed' && (
+          <p role="alert" className="mt-3 text-sm text-red-800">
+            {t('assessmentFailed')}
+          </p>
+        )}
+        {pronunciation?.status === 'recording' ? (
+          <Button
+            type="button"
+            onClick={onStop}
+            className="mt-3 bg-[var(--coral)] text-white hover:bg-[var(--coral)]/90"
+          >
+            <CircleStop /> {t('finishRetry')}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onStart}
+            disabled={!canPractice || pronunciation?.status === 'checking'}
+            className="mt-3"
+          >
+            {pronunciation?.status === 'checking' ? (
+              <LoaderCircle className="animate-spin" />
+            ) : pronunciation?.status === 'ready' || pronunciation?.status === 'failed' ? (
+              <RotateCcw />
+            ) : (
+              <Mic />
+            )}
+            {pronunciation?.status === 'checking'
+              ? t('checking')
+              : pronunciation?.status === 'ready' || pronunciation?.status === 'failed'
+                ? t('tryAgainPronunciation')
+                : t('sayAgain')}
+          </Button>
+        )}
+      </div>
     </aside>
   )
 }
@@ -228,6 +322,8 @@ export function PracticeRoom() {
   const [tutorDraft, setTutorDraft] = useState('')
   const [notice, setNotice] = useState<string>()
   const [turnFeedback, setTurnFeedback] = useState<Record<string, TurnFeedbackResponse>>({})
+  const [pronunciation, setPronunciation] = useState<Record<string, PronunciationUiState>>({})
+  const [activePronunciationTurnId, setActivePronunciationTurnId] = useState<string>()
   const [sessionFeedback, setSessionFeedback] = useState<SessionFeedbackResponse>()
 
   const socketRef = useRef<WebSocket | null>(null)
@@ -236,6 +332,7 @@ export function PracticeRoom() {
   const playerRef = useRef(new PcmPlayer())
   const recordingRef = useRef(false)
   const turnIdRef = useRef<string | null>(null)
+  const activePronunciationRef = useRef<{ turnId: string; attemptId: string } | null>(null)
   const lastSequenceRef = useRef(0)
   const idempotencyKeyRef = useRef<string | null>(null)
   const sessionIdRef = useRef<string | null>(null)
@@ -355,12 +452,54 @@ export function PracticeRoom() {
           setRoomState('ready')
           void pollFeedback(event.userTurnId)
           return
+        case 'pronunciation.started':
+          setPronunciation((current) => ({
+            ...current,
+            [event.turnId]: {
+              ...(current[event.turnId] ?? {
+                status: 'recording',
+                attemptId: event.attemptId,
+              }),
+              attemptId: event.attemptId,
+              attemptNumber: event.attemptNumber,
+            },
+          }))
+          return
+        case 'pronunciation.result':
+          recordingRef.current = false
+          activePronunciationRef.current = null
+          setActivePronunciationTurnId(undefined)
+          setPronunciation((current) => ({
+            ...current,
+            [event.turnId]: {
+              status: 'ready',
+              attemptId: event.attemptId,
+              attemptNumber: event.attemptNumber,
+              result: event.result,
+            },
+          }))
+          return
         case 'session.ended':
           setRoomState('ended')
           if (sessionIdRef.current) void pollSessionFeedback(sessionIdRef.current)
           return
         case 'error':
           setNotice(t('temporaryIssue'))
+          if (activePronunciationRef.current) {
+            const active = activePronunciationRef.current
+            recordingRef.current = false
+            activePronunciationRef.current = null
+            setActivePronunciationTurnId(undefined)
+            setPronunciation((current) => ({
+              ...current,
+              [active.turnId]: {
+                status: 'failed',
+                attemptId: active.attemptId,
+                attemptNumber: current[active.turnId]?.attemptNumber,
+              },
+            }))
+            return
+          }
           if (!event.recoverable) setRoomState('error')
           else if (roomState !== 'speaking') setRoomState('ready')
           return
@@ -398,6 +537,20 @@ export function PracticeRoom() {
         }
         socket.onerror = () => reject(new Error('Realtime connection failed'))
         socket.onclose = (event) => {
+          if (activePronunciationRef.current) {
+            const active = activePronunciationRef.current
+            recordingRef.current = false
+            activePronunciationRef.current = null
+            setActivePronunciationTurnId(undefined)
+            setPronunciation((current) => ({
+              ...current,
+              [active.turnId]: {
+                status: 'failed',
+                attemptId: active.attemptId,
+                attemptNumber: current[active.turnId]?.attemptNumber,
+              },
+            }))
+          }
           if (intentionalCloseRef.current || event.code === 1000) return
           if (reconnectAttemptsRef.current >= 4) {
             setNotice(t('reconnectFailed'))
@@ -423,6 +576,7 @@ export function PracticeRoom() {
 
   const stopResources = useCallback(async () => {
     recordingRef.current = false
+    activePronunciationRef.current = null
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
     await captureRef.current?.close()
@@ -497,6 +651,53 @@ export function PracticeRoom() {
     socketRef.current.send(JSON.stringify({ type: 'audio.stop', turnId }))
     turnIdRef.current = null
     setRoomState('thinking')
+  }
+
+  const startPronunciation = (turnId: string) => {
+    const socket = socketRef.current
+    if (
+      !socket ||
+      socket.readyState !== WebSocket.OPEN ||
+      roomState !== 'ready' ||
+      activePronunciationRef.current
+    ) {
+      return
+    }
+    const attemptId = crypto.randomUUID()
+    activePronunciationRef.current = { turnId, attemptId }
+    setActivePronunciationTurnId(turnId)
+    setNotice(undefined)
+    setPronunciation((current) => ({
+      ...current,
+      [turnId]: { status: 'recording', attemptId },
+    }))
+    socket.send(
+      JSON.stringify({
+        type: 'pronunciation.start',
+        attemptId,
+        turnId,
+        format: { encoding: 'linear16', sampleRate: 16_000, channels: 1 },
+      }),
+    )
+    recordingRef.current = true
+  }
+
+  const stopPronunciation = (turnId: string) => {
+    const active = activePronunciationRef.current
+    recordingRef.current = false
+    if (!active || active.turnId !== turnId || socketRef.current?.readyState !== WebSocket.OPEN) {
+      return
+    }
+    socketRef.current.send(
+      JSON.stringify({ type: 'pronunciation.stop', attemptId: active.attemptId }),
+    )
+    setPronunciation((current) => ({
+      ...current,
+      [turnId]: {
+        ...(current[turnId] ?? { attemptId: active.attemptId }),
+        status: 'checking',
+      },
+    }))
   }
 
   const endSession = async () => {
@@ -623,7 +824,13 @@ export function PracticeRoom() {
                 </div>
               </div>
               {item.speaker === 'learner' && feedback?.status === 'ready' && (
-                <FeedbackCard feedback={feedback.feedback} />
+                <FeedbackCard
+                  feedback={feedback.feedback}
+                  pronunciation={pronunciation[item.id]}
+                  canPractice={roomState === 'ready' && !activePronunciationTurnId}
+                  onStart={() => startPronunciation(item.id)}
+                  onStop={() => stopPronunciation(item.id)}
+                />
               )}
               {item.speaker === 'learner' &&
                 (feedback?.status === 'queued' || feedback?.status === 'processing') && (
@@ -677,13 +884,15 @@ export function PracticeRoom() {
         <p className="mb-3 text-sm font-medium text-[var(--ink-soft)] sm:mb-0">
           {roomState === 'listening'
             ? t('listening')
-            : roomState === 'thinking'
-              ? t('thinking')
-              : roomState === 'speaking'
-                ? t('speaking')
-                : roomState === 'ended'
-                  ? t('ended')
-                  : t('tapToSpeak')}
+            : activePronunciationTurnId
+              ? t('feedback.retryInProgress')
+              : roomState === 'thinking'
+                ? t('thinking')
+                : roomState === 'speaking'
+                  ? t('speaking')
+                  : roomState === 'ended'
+                    ? t('ended')
+                    : t('tapToSpeak')}
         </p>
         {roomState === 'ended' ? (
           <Button asChild>
@@ -701,7 +910,7 @@ export function PracticeRoom() {
         ) : (
           <Button
             onClick={startTalking}
-            disabled={roomState === 'thinking'}
+            disabled={roomState === 'thinking' || Boolean(activePronunciationTurnId)}
             className="min-h-14 rounded-full px-7"
           >
             <Mic /> {roomState === 'speaking' ? t('interrupt') : t('speak')}

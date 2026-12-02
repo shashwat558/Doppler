@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import {
   applyIdentityEvent,
   closeDatabaseConnection,
+  completePronunciationAttempt,
   completeSessionFeedback,
   completeTurnFeedback,
   createPracticeSession,
@@ -16,9 +17,11 @@ import {
   markSessionFeedbackProcessing,
   markTurnFeedbackProcessing,
   persistFinalTurn,
+  PronunciationAttemptLimitError,
   requestTurnFeedback,
   requestSessionFeedback,
   schema,
+  startPronunciationAttempt,
 } from '../src/index.js'
 
 const clerkId = `user_test_${crypto.randomUUID()}`
@@ -157,6 +160,61 @@ describe('identity webhook inbox', () => {
       status: 'ready',
       fluencyScore: 7,
     })
+
+    const pronunciationAttemptId = crypto.randomUUID()
+    const pronunciationAttempt = {
+      id: pronunciationAttemptId,
+      turnId: firstTurn.id,
+      sessionId: firstSession.id,
+    }
+    await expect(startPronunciationAttempt(pronunciationAttempt)).resolves.toMatchObject({
+      isNew: true,
+      attemptNumber: 1,
+      referenceText: firstTurn.transcript,
+    })
+    await expect(startPronunciationAttempt(pronunciationAttempt)).resolves.toMatchObject({
+      isNew: false,
+      attemptNumber: 1,
+    })
+    await completePronunciationAttempt(
+      pronunciationAttemptId,
+      {
+        overallScore: 8,
+        accuracyScore: 90,
+        fluencyScore: 84,
+        completenessScore: 100,
+        words: [
+          {
+            word: 'Here',
+            score: 90,
+            status: 'correct',
+            phonemes: [{ phoneme: 'h', score: 92 }],
+          },
+        ],
+      },
+      'test-assessment-model',
+      32_000,
+    )
+    await expect(getTurnFeedbackForIdentity(firstTurn.id, sessionClerkId)).resolves.toMatchObject({
+      pronunciationScore: 8,
+    })
+
+    for (let attemptNumber = 2; attemptNumber <= 5; attemptNumber += 1) {
+      await expect(
+        startPronunciationAttempt({
+          id: crypto.randomUUID(),
+          turnId: firstTurn.id,
+          sessionId: firstSession.id,
+        }),
+      ).resolves.toMatchObject({ attemptNumber })
+    }
+    await expect(
+      startPronunciationAttempt({
+        id: crypto.randomUUID(),
+        turnId: firstTurn.id,
+        sessionId: firstSession.id,
+      }),
+    ).rejects.toBeInstanceOf(PronunciationAttemptLimitError)
 
     await requestSessionFeedback(firstSession.id)
     expect((await getSessionFeedbackInput(firstSession.id))?.totalTurns).toBe(1)

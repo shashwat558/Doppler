@@ -9,6 +9,7 @@ import {
   MockSpeechSynthesisAdapter,
 } from './adapters/mock.js'
 import { REALTIME_TOKEN_AUDIENCE, REALTIME_TOKEN_ISSUER } from './auth.js'
+import { MockPronunciationAssessmentAdapter } from './adapters/pronunciation.js'
 import { readConfig } from './config.js'
 import { buildServer, type ServerDependencies } from './server.js'
 import { MemorySessionEventStore } from './session-store.js'
@@ -79,6 +80,13 @@ function dependencies(eventStore = new MemorySessionEventStore()) {
     markActive: vi.fn(async () => {}),
     persistTurn: vi.fn(async () => {}),
     complete: vi.fn(async () => {}),
+    startPronunciation: vi.fn(async () => ({
+      isNew: true,
+      attemptNumber: 1,
+      referenceText: 'I led a project for my team.',
+    })),
+    completePronunciation: vi.fn(async () => {}),
+    failPronunciation: vi.fn(async () => {}),
   }
   return {
     dependencies: {
@@ -86,6 +94,7 @@ function dependencies(eventStore = new MemorySessionEventStore()) {
       recognition: new MockRecognitionAdapter('I led a project for my team.'),
       conversation: new MockConversationAdapter(),
       speech: new MockSpeechSynthesisAdapter(),
+      pronunciation: new MockPronunciationAssessmentAdapter(),
       feedback: { enqueue: vi.fn(async () => {}), enqueueSession: vi.fn(async () => {}) },
       persistence,
     } satisfies ServerDependencies,
@@ -121,7 +130,7 @@ describe('realtime service', () => {
         LLM_PROVIDER: 'compatible',
         TTS_PROVIDER: 'streaming',
       }),
-    ).toThrow('fallback providers')
+    ).toThrow('assessment providers')
   })
 
   it('streams an authenticated turn and resumes ordered events', async () => {
@@ -194,5 +203,55 @@ describe('realtime service', () => {
     expect(resumed.type).toBe('connection.ready')
     expect(second.events.some((event) => event.type === 'transcript.final')).toBe(true)
     expect(second.events.at(-1)?.sequence).toBeGreaterThan(first.events.at(-1)?.sequence ?? 0)
+  })
+
+  it('assesses a corrected sentence and persists the bounded attempt', async () => {
+    const testDependencies = dependencies()
+    const server = buildServer(
+      readConfig({ NODE_ENV: 'test', REALTIME_TOKEN_SECRET: secret }),
+      testDependencies.dependencies,
+    )
+    servers.push(server)
+    const address = await server.listen({ host: '127.0.0.1', port: 0 })
+    const socket = await connect(address.replace('http', 'ws') + '/realtime')
+    const events = collectEvents(socket)
+    const sessionId = crypto.randomUUID()
+    socket.send(
+      JSON.stringify({
+        type: 'client.hello',
+        protocolVersion: 1,
+        token: await signedToken(sessionId),
+      }),
+    )
+    await events.waitFor((event) => event.type === 'connection.ready')
+
+    const attemptId = crypto.randomUUID()
+    const turnId = crypto.randomUUID()
+    socket.send(
+      JSON.stringify({
+        type: 'pronunciation.start',
+        attemptId,
+        turnId,
+        format: { encoding: 'linear16', sampleRate: 16_000, channels: 1 },
+      }),
+    )
+    await events.waitFor((event) => event.type === 'pronunciation.started')
+    socket.send(Buffer.from([0, 1, 2, 3]))
+    socket.send(JSON.stringify({ type: 'pronunciation.stop', attemptId }))
+
+    const result = await events.waitFor((event) => event.type === 'pronunciation.result')
+    expect(result).toMatchObject({
+      type: 'pronunciation.result',
+      attemptId,
+      turnId,
+      attemptNumber: 1,
+      result: { overallScore: 8 },
+    })
+    expect(testDependencies.persistence.completePronunciation).toHaveBeenCalledWith(
+      attemptId,
+      expect.objectContaining({ overallScore: 8 }),
+      'deterministic-local-assessment',
+      4,
+    )
   })
 })

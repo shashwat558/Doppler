@@ -10,7 +10,11 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
-import type { SessionFeedbackPayload, TurnFeedbackPayload } from '@avela/contracts'
+import type {
+  PronunciationWordScore,
+  SessionFeedbackPayload,
+  TurnFeedbackPayload,
+} from '@avela/contracts'
 
 /** Clerk owns identity, credentials, sessions, and verified contact methods. */
 export const users = pgTable(
@@ -177,5 +181,40 @@ export const sessionFeedback = pgTable(
   (feedback) => [
     uniqueIndex('session_feedback_session_id_uidx').on(feedback.sessionId),
     index('session_feedback_status_requested_at_idx').on(feedback.status, feedback.requestedAt),
+  ],
+)
+
+export const pronunciationAttempts = pgTable(
+  'pronunciation_attempts',
+  {
+    id: uuid('id').primaryKey(),
+    turnId: uuid('turn_id')
+      .notNull()
+      .references(() => turns.id, { onDelete: 'cascade' }),
+    attemptNumber: integer('attempt_number').notNull(),
+    status: text('status').$type<'processing' | 'ready' | 'failed'>().notNull(),
+    referenceText: text('reference_text').notNull(),
+    overallScore: numeric('overall_score', { precision: 2, scale: 1, mode: 'number' }),
+    accuracyScore: numeric('accuracy_score', { precision: 5, scale: 2, mode: 'number' }),
+    fluencyScore: numeric('fluency_score', { precision: 5, scale: 2, mode: 'number' }),
+    completenessScore: numeric('completeness_score', {
+      precision: 5,
+      scale: 2,
+      mode: 'number',
+    }),
+    wordScores: jsonb('word_scores').$type<PronunciationWordScore[]>(),
+    providerModel: text('provider_model'),
+    audioBytes: integer('audio_bytes'),
+    lastErrorCode: text('last_error_code'),
+    completedAt: timestamp('completed_at', { mode: 'date', withTimezone: true }),
+    createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+  },
+  (attempt) => [
+    uniqueIndex('pronunciation_attempts_turn_id_attempt_number_uidx').on(
+      attempt.turnId,
+      attempt.attemptNumber,
+    ),
+    index('pronunciation_attempts_turn_id_created_at_idx').on(attempt.turnId, attempt.createdAt),
   ],
 )
