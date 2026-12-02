@@ -148,6 +148,27 @@
         "vocabulary": "Kosakata",
         "other": "Saran"
       }
+    },
+    "summary": {
+      "eyebrow": "Ringkasan sesi",
+      "title": "Kemajuan dalam {count} giliran",
+      "preparing": "Menyusun ringkasan sesimu…",
+      "fluency": "Kelancaran",
+      "grammar": "Tata bahasa",
+      "vocabulary": "Kosakata",
+      "focusNext": "Fokus berikutnya",
+      "categories": {
+        "tense": "Bentuk waktu",
+        "agreement": "Kesesuaian",
+        "article": "Artikel",
+        "preposition": "Preposisi",
+        "word_choice": "Pilihan kata",
+        "word_order": "Urutan kata",
+        "clarity": "Kejelasan",
+        "fluency": "Kelancaran",
+        "vocabulary": "Kosakata",
+        "other": "Umum"
+      }
     }
   },
   "blog": {

@@ -148,6 +148,27 @@
         "vocabulary": "Vocabulario",
         "other": "Consejo"
       }
+    },
+    "summary": {
+      "eyebrow": "Resumen de la sesión",
+      "title": "Progreso en {count} turnos",
+      "preparing": "Creando el resumen de tu sesión…",
+      "fluency": "Fluidez",
+      "grammar": "Gramática",
+      "vocabulary": "Vocabulario",
+      "focusNext": "Próximo enfoque",
+      "categories": {
+        "tense": "Tiempo verbal",
+        "agreement": "Concordancia",
+        "article": "Artículos",
+        "preposition": "Preposiciones",
+        "word_choice": "Elección de palabras",
+        "word_order": "Orden de palabras",
+        "clarity": "Claridad",
+        "fluency": "Fluidez",
+        "vocabulary": "Vocabulario",
+        "other": "General"
+      }
     }
   },
   "blog": {

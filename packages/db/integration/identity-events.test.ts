@@ -4,15 +4,20 @@ import { afterAll, describe, expect, it } from 'vitest'
 import {
   applyIdentityEvent,
   closeDatabaseConnection,
+  completeSessionFeedback,
   completeTurnFeedback,
   createPracticeSession,
   db,
   ensureApplicationUser,
   getTurnFeedbackForIdentity,
   getTurnFeedbackInput,
+  getSessionFeedbackForIdentity,
+  getSessionFeedbackInput,
+  markSessionFeedbackProcessing,
   markTurnFeedbackProcessing,
   persistFinalTurn,
   requestTurnFeedback,
+  requestSessionFeedback,
   schema,
 } from '../src/index.js'
 
@@ -152,5 +157,19 @@ describe('identity webhook inbox', () => {
       status: 'ready',
       fluencyScore: 7,
     })
+
+    await requestSessionFeedback(firstSession.id)
+    expect((await getSessionFeedbackInput(firstSession.id))?.totalTurns).toBe(1)
+    expect((await markSessionFeedbackProcessing(firstSession.id))?.attempts).toBe(1)
+    await completeSessionFeedback(firstSession.id, {
+      scores: { fluency: 7, grammar: 7.5, vocabulary: 7, pronunciation: null },
+      turnsReviewed: 1,
+      strengths: ['grammar'],
+      focusAreas: [],
+      summary: 'One clear turn with strong grammar.',
+    })
+    await expect(
+      getSessionFeedbackForIdentity(firstSession.id, sessionClerkId),
+    ).resolves.toMatchObject({ status: 'ready', turnsReviewed: 1 })
   })
 })

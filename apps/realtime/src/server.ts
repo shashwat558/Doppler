@@ -462,6 +462,9 @@ export function buildServer(
               occurredAt: occurredNow(),
             })
             if (ended) await dependencies.persistence.complete(sessionId, ended.sequence)
+            void dependencies.feedback.enqueueSession(sessionId).catch((error) => {
+              server.log.error({ error, sessionId }, 'session feedback dispatch failed')
+            })
             socket.close(1000, 'Session ended')
             return
           }

@@ -86,7 +86,7 @@ function dependencies(eventStore = new MemorySessionEventStore()) {
       recognition: new MockRecognitionAdapter('I led a project for my team.'),
       conversation: new MockConversationAdapter(),
       speech: new MockSpeechSynthesisAdapter(),
-      feedback: { enqueue: vi.fn(async () => {}) },
+      feedback: { enqueue: vi.fn(async () => {}), enqueueSession: vi.fn(async () => {}) },
       persistence,
     } satisfies ServerDependencies,
     persistence,

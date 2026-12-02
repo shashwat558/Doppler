@@ -10,7 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
-import type { TurnFeedbackPayload } from '@avela/contracts'
+import type { SessionFeedbackPayload, TurnFeedbackPayload } from '@avela/contracts'
 
 /** Clerk owns identity, credentials, sessions, and verified contact methods. */
 export const users = pgTable(
@@ -140,5 +140,42 @@ export const turnFeedback = pgTable(
   (feedback) => [
     uniqueIndex('turn_feedback_turn_id_uidx').on(feedback.turnId),
     index('turn_feedback_status_requested_at_idx').on(feedback.status, feedback.requestedAt),
+  ],
+)
+
+export const sessionFeedback = pgTable(
+  'session_feedback',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => practiceSessions.id, { onDelete: 'cascade' }),
+    status: text('status')
+      .$type<'queued' | 'processing' | 'ready' | 'failed'>()
+      .default('queued')
+      .notNull(),
+    fluencyScore: numeric('fluency_score', { precision: 2, scale: 1, mode: 'number' }),
+    grammarScore: numeric('grammar_score', { precision: 2, scale: 1, mode: 'number' }),
+    vocabularyScore: numeric('vocabulary_score', { precision: 2, scale: 1, mode: 'number' }),
+    pronunciationScore: numeric('pronunciation_score', {
+      precision: 2,
+      scale: 1,
+      mode: 'number',
+    }),
+    turnsReviewed: integer('turns_reviewed'),
+    strengths: jsonb('strengths').$type<SessionFeedbackPayload['strengths']>(),
+    focusAreas: jsonb('focus_areas').$type<SessionFeedbackPayload['focusAreas']>(),
+    summary: text('summary'),
+    attempts: integer('attempts').default(0).notNull(),
+    lastErrorCode: text('last_error_code'),
+    requestedAt: timestamp('requested_at', { mode: 'date', withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    completedAt: timestamp('completed_at', { mode: 'date', withTimezone: true }),
+    updatedAt: timestamp('updated_at', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
+  },
+  (feedback) => [
+    uniqueIndex('session_feedback_session_id_uidx').on(feedback.sessionId),
+    index('session_feedback_status_requested_at_idx').on(feedback.status, feedback.requestedAt),
   ],
 )

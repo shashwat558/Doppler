@@ -148,6 +148,27 @@
         "vocabulary": "Vocabulary",
         "other": "Tip"
       }
+    },
+    "summary": {
+      "eyebrow": "Session summary",
+      "title": "Progress across {count} turns",
+      "preparing": "Building your session summary…",
+      "fluency": "Fluency",
+      "grammar": "Grammar",
+      "vocabulary": "Vocabulary",
+      "focusNext": "Focus next",
+      "categories": {
+        "tense": "Tense",
+        "agreement": "Agreement",
+        "article": "Articles",
+        "preposition": "Prepositions",
+        "word_choice": "Word choice",
+        "word_order": "Word order",
+        "clarity": "Clarity",
+        "fluency": "Fluency",
+        "vocabulary": "Vocabulary",
+        "other": "General"
+      }
     }
   },
   "blog": {

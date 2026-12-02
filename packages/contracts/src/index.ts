@@ -271,3 +271,28 @@ export const turnFeedbackResponseSchema = z.discriminatedUnion('status', [
 ])
 
 export type TurnFeedbackResponse = z.infer<typeof turnFeedbackResponseSchema>
+
+export const sessionFeedbackPayloadSchema = z.object({
+  scores: feedbackScoresSchema,
+  turnsReviewed: z.number().int().positive(),
+  strengths: z.array(z.enum(['fluency', 'grammar', 'vocabulary', 'pronunciation'])).max(4),
+  focusAreas: z
+    .array(z.object({ category: feedbackCategorySchema, occurrences: z.number().int().positive() }))
+    .max(5),
+  summary: z.string().min(1).max(320),
+})
+
+export type SessionFeedbackPayload = z.infer<typeof sessionFeedbackPayloadSchema>
+
+export const sessionFeedbackResponseSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('queued'), sessionId: z.uuid() }),
+  z.object({ status: z.literal('processing'), sessionId: z.uuid() }),
+  z.object({ status: z.literal('failed'), sessionId: z.uuid(), retryable: z.boolean() }),
+  z.object({
+    status: z.literal('ready'),
+    sessionId: z.uuid(),
+    feedback: sessionFeedbackPayloadSchema,
+  }),
+])
+
+export type SessionFeedbackResponse = z.infer<typeof sessionFeedbackResponseSchema>

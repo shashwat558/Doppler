@@ -3,8 +3,11 @@
 import {
   practiceSessionResponseSchema,
   realtimeServerEventSchema,
+  sessionFeedbackResponseSchema,
   type RealtimeServerEvent,
   type ScenarioKind,
+  type SessionFeedbackPayload,
+  type SessionFeedbackResponse,
   type TurnFeedbackPayload,
   type TurnFeedbackResponse,
   turnFeedbackResponseSchema,
@@ -103,6 +106,41 @@ function FeedbackCard({ feedback }: { feedback: TurnFeedbackPayload }) {
   )
 }
 
+function SessionSummaryCard({ feedback }: { feedback: SessionFeedbackPayload }) {
+  const t = useTranslations('practice.summary')
+  return (
+    <aside className="mt-5 rounded-[2rem] border bg-[var(--ink)] p-6 text-white sm:p-8">
+      <p className="section-label text-[var(--accent)]">{t('eyebrow')}</p>
+      <h2 className="mt-3 text-2xl font-semibold">
+        {t('title', { count: feedback.turnsReviewed })}
+      </h2>
+      <p className="mt-3 leading-7 text-white/75">{feedback.summary}</p>
+      <div className="mt-5 grid grid-cols-3 gap-2">
+        {(['fluency', 'grammar', 'vocabulary'] as const).map((score) => (
+          <div key={score} className="rounded-xl bg-white/10 p-3 text-center">
+            <span className="block text-[0.68rem] font-bold tracking-wider uppercase opacity-70">
+              {t(score)}
+            </span>
+            <span className="mt-1 block text-xl font-semibold">{feedback.scores[score]}/9</span>
+          </div>
+        ))}
+      </div>
+      {feedback.focusAreas.length > 0 && (
+        <div className="mt-5">
+          <h3 className="text-sm font-semibold">{t('focusNext')}</h3>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {feedback.focusAreas.map((area) => (
+              <span key={area.category} className="rounded-full bg-white/10 px-3 py-1 text-xs">
+                {t(`categories.${area.category}`)} · {area.occurrences}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </aside>
+  )
+}
+
 class PcmPlayer {
   private context?: AudioContext
   private nextStartTime = 0
@@ -190,6 +228,7 @@ export function PracticeRoom() {
   const [tutorDraft, setTutorDraft] = useState('')
   const [notice, setNotice] = useState<string>()
   const [turnFeedback, setTurnFeedback] = useState<Record<string, TurnFeedbackResponse>>({})
+  const [sessionFeedback, setSessionFeedback] = useState<SessionFeedbackResponse>()
 
   const socketRef = useRef<WebSocket | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -199,6 +238,7 @@ export function PracticeRoom() {
   const turnIdRef = useRef<string | null>(null)
   const lastSequenceRef = useRef(0)
   const idempotencyKeyRef = useRef<string | null>(null)
+  const sessionIdRef = useRef<string | null>(null)
   const reconnectAttemptsRef = useRef(0)
   const intentionalCloseRef = useRef(false)
   const audioSampleRateRef = useRef(24_000)
@@ -235,6 +275,29 @@ export function PracticeRoom() {
       ...current,
       [turnId]: { status: 'failed', turnId, retryable: true },
     }))
+  }, [])
+
+  const pollSessionFeedback = useCallback(async (sessionId: string) => {
+    setSessionFeedback({ status: 'queued', sessionId })
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      try {
+        const response = await fetch(`/api/feedback/session/${sessionId}`, { cache: 'no-store' })
+        if (response.ok) {
+          const feedback = sessionFeedbackResponseSchema.parse(await response.json())
+          setSessionFeedback(feedback)
+          if (
+            feedback.status === 'ready' ||
+            (feedback.status === 'failed' && !feedback.retryable)
+          ) {
+            return
+          }
+        }
+      } catch {
+        // The summary remains durable while the browser retries its status request.
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 1_500))
+    }
+    setSessionFeedback({ status: 'failed', sessionId, retryable: true })
   }, [])
 
   const requestSession = useCallback(async () => {
@@ -294,6 +357,7 @@ export function PracticeRoom() {
           return
         case 'session.ended':
           setRoomState('ended')
+          if (sessionIdRef.current) void pollSessionFeedback(sessionIdRef.current)
           return
         case 'error':
           setNotice(t('temporaryIssue'))
@@ -302,12 +366,13 @@ export function PracticeRoom() {
           return
       }
     },
-    [pollFeedback, roomState, t],
+    [pollFeedback, pollSessionFeedback, roomState, t],
   )
 
   const connect = useCallback(
     async (isReconnect = false) => {
       const session = await requestSession()
+      sessionIdRef.current = session.sessionId
       await new Promise<void>((resolve, reject) => {
         const socket = new WebSocket(session.websocketUrl)
         socket.binaryType = 'arraybuffer'
@@ -441,6 +506,7 @@ export function PracticeRoom() {
     }
     await stopResources()
     setRoomState('ended')
+    if (sessionIdRef.current) void pollSessionFeedback(sessionIdRef.current)
   }
 
   if (roomState === 'setup' || roomState === 'connecting' || roomState === 'error') {
@@ -590,6 +656,17 @@ export function PracticeRoom() {
           </div>
         )}
       </section>
+
+      {sessionFeedback?.status === 'ready' && (
+        <SessionSummaryCard feedback={sessionFeedback.feedback} />
+      )}
+      {roomState === 'ended' &&
+        (sessionFeedback?.status === 'queued' || sessionFeedback?.status === 'processing') && (
+          <div className="mt-5 rounded-2xl border bg-white p-5 text-center text-sm text-[var(--ink-soft)]">
+            <LoaderCircle className="mr-2 inline size-4 animate-spin" />
+            {t('summary.preparing')}
+          </div>
+        )}
 
       {notice && (
         <p role="status" className="mt-3 text-center text-sm text-[var(--coral)]">

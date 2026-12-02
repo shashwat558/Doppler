@@ -5,46 +5,20 @@ import {
   getTurnFeedbackInput,
   markTurnFeedbackProcessing,
 } from '@avela/db'
-import { Receiver } from '@upstash/qstash'
-import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 
 import { buildTurnFeedbackAdapter } from '@/lib/feedback/adapter'
-import { readFeedbackEnvironment } from '@/lib/feedback/config'
+import { verifyFeedbackJobRequest } from '@/lib/feedback/job-auth'
 
 export const runtime = 'nodejs'
 
 const jobSchema = z.object({ turnId: z.uuid() })
 
-function constantTimeEqual(left: string, right: string) {
-  const leftBytes = Buffer.from(left)
-  const rightBytes = Buffer.from(right)
-  return leftBytes.length === rightBytes.length && timingSafeEqual(leftBytes, rightBytes)
-}
-
-async function verifyJobRequest(request: Request, body: string) {
-  const config = readFeedbackEnvironment()
-  const signature = request.headers.get('upstash-signature')
-  if (signature && config.QSTASH_CURRENT_SIGNING_KEY && config.QSTASH_NEXT_SIGNING_KEY) {
-    const receiver = new Receiver({
-      currentSigningKey: config.QSTASH_CURRENT_SIGNING_KEY,
-      nextSigningKey: config.QSTASH_NEXT_SIGNING_KEY,
-      devMode: false,
-    })
-    const expectedUrl = new URL('/api/jobs/feedback/turn', config.NEXT_PUBLIC_APP_URL).toString()
-    await receiver.verify({ signature, body, url: expectedUrl })
-    return true
-  }
-  if (config.NODE_ENV === 'production') return false
-  const authorization = request.headers.get('authorization')
-  return constantTimeEqual(authorization ?? '', `Bearer ${config.FEEDBACK_JOB_SECRET}`)
-}
-
 export async function POST(request: Request) {
   const body = await request.text()
   try {
-    if (!(await verifyJobRequest(request, body))) {
+    if (!(await verifyFeedbackJobRequest(request, body, '/api/jobs/feedback/turn'))) {
       return NextResponse.json({ error: 'Invalid job signature' }, { status: 401 })
     }
   } catch {

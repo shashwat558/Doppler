@@ -1,5 +1,5 @@
 import { and, eq, inArray, lt, lte, sql } from 'drizzle-orm'
-import type { TurnFeedbackPayload } from '@avela/contracts'
+import type { SessionFeedbackPayload, TurnFeedbackPayload } from '@avela/contracts'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 
@@ -312,6 +312,120 @@ export async function getTurnFeedback(turnId: string) {
     .from(schema.turnFeedback)
     .where(eq(schema.turnFeedback.turnId, turnId))
   return feedback
+}
+
+export async function requestSessionFeedback(sessionId: string) {
+  const [feedback] = await db
+    .insert(schema.sessionFeedback)
+    .values({ sessionId })
+    .onConflictDoUpdate({
+      target: schema.sessionFeedback.sessionId,
+      set: { updatedAt: new Date() },
+    })
+    .returning()
+  if (!feedback) throw new Error('Failed to request session feedback')
+  return feedback
+}
+
+export async function markSessionFeedbackProcessing(sessionId: string) {
+  const [feedback] = await db
+    .update(schema.sessionFeedback)
+    .set({
+      status: 'processing',
+      attempts: sql`${schema.sessionFeedback.attempts} + 1`,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(schema.sessionFeedback.sessionId, sessionId),
+        inArray(schema.sessionFeedback.status, ['queued', 'failed']),
+        lt(schema.sessionFeedback.attempts, 5),
+      ),
+    )
+    .returning()
+  return feedback
+}
+
+export async function getSessionFeedbackInput(sessionId: string) {
+  const [sessionRows, feedbackRows, learnerTurnRows] = await Promise.all([
+    db
+      .select({ locale: schema.practiceSessions.locale })
+      .from(schema.practiceSessions)
+      .where(eq(schema.practiceSessions.id, sessionId)),
+    db
+      .select({ feedback: schema.turnFeedback })
+      .from(schema.turns)
+      .innerJoin(schema.turnFeedback, eq(schema.turns.id, schema.turnFeedback.turnId))
+      .where(
+        and(
+          eq(schema.turns.sessionId, sessionId),
+          eq(schema.turns.speaker, 'learner'),
+          eq(schema.turnFeedback.status, 'ready'),
+        ),
+      ),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.turns)
+      .where(and(eq(schema.turns.sessionId, sessionId), eq(schema.turns.speaker, 'learner'))),
+  ])
+  const session = sessionRows[0]
+  if (!session) return
+  return {
+    locale: session.locale,
+    totalTurns: learnerTurnRows[0]?.count ?? 0,
+    feedback: feedbackRows.map((row) => row.feedback),
+  }
+}
+
+export async function completeSessionFeedback(sessionId: string, feedback: SessionFeedbackPayload) {
+  const [saved] = await db
+    .update(schema.sessionFeedback)
+    .set({
+      status: 'ready',
+      fluencyScore: feedback.scores.fluency,
+      grammarScore: feedback.scores.grammar,
+      vocabularyScore: feedback.scores.vocabulary,
+      pronunciationScore: feedback.scores.pronunciation,
+      turnsReviewed: feedback.turnsReviewed,
+      strengths: feedback.strengths,
+      focusAreas: feedback.focusAreas,
+      summary: feedback.summary,
+      lastErrorCode: null,
+      completedAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.sessionFeedback.sessionId, sessionId))
+    .returning()
+  if (!saved) throw new Error('Session feedback request was not found')
+  return saved
+}
+
+export async function failSessionFeedback(sessionId: string, errorCode: string) {
+  await db
+    .update(schema.sessionFeedback)
+    .set({ status: 'failed', lastErrorCode: errorCode, updatedAt: new Date() })
+    .where(eq(schema.sessionFeedback.sessionId, sessionId))
+}
+
+export async function getSessionFeedback(sessionId: string) {
+  const [feedback] = await db
+    .select()
+    .from(schema.sessionFeedback)
+    .where(eq(schema.sessionFeedback.sessionId, sessionId))
+  return feedback
+}
+
+export async function getSessionFeedbackForIdentity(sessionId: string, clerkId: string) {
+  const [result] = await db
+    .select({ feedback: schema.sessionFeedback })
+    .from(schema.sessionFeedback)
+    .innerJoin(
+      schema.practiceSessions,
+      eq(schema.sessionFeedback.sessionId, schema.practiceSessions.id),
+    )
+    .innerJoin(schema.users, eq(schema.practiceSessions.userId, schema.users.id))
+    .where(and(eq(schema.sessionFeedback.sessionId, sessionId), eq(schema.users.clerkId, clerkId)))
+  return result?.feedback
 }
 
 export async function closeDatabaseConnection() {
