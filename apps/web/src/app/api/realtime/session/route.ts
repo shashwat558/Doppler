@@ -1,5 +1,5 @@
 import { localeSchema, practiceSessionRequestSchema } from '@avela/contracts'
-import { createPracticeSession, ensureApplicationUser } from '@avela/db'
+import { createPracticeSession, DailyPracticeLimitError, ensureApplicationUser } from '@avela/db'
 import { auth } from '@clerk/nextjs/server'
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -9,6 +9,8 @@ import { createRealtimeToken, resolveRealtimeWebsocketUrl } from '@/lib/realtime
 export const runtime = 'nodejs'
 
 const idempotencyKeySchema = z.uuid()
+const dailySessionLimitSchema = z.coerce.number().int().min(1).max(20).default(1)
+const dailyResetOffsetSchema = z.coerce.number().int().min(-720).max(840).default(330)
 
 export async function POST(request: NextRequest) {
   try {
@@ -33,13 +35,21 @@ export async function POST(request: NextRequest) {
 
     const locale = localeSchema.parse(body.data.locale)
     const user = await ensureApplicationUser({ clerkId, locale })
-    const session = await createPracticeSession({
-      userId: user.id,
-      idempotencyKey: idempotencyKey.data,
-      scenario: body.data.scenario,
-      customTopic: body.data.customTopic,
-      locale,
-    })
+    const session = await createPracticeSession(
+      {
+        userId: user.id,
+        idempotencyKey: idempotencyKey.data,
+        scenario: body.data.scenario,
+        customTopic: body.data.customTopic,
+        locale,
+      },
+      {
+        maxSessions: dailySessionLimitSchema.parse(process.env.FREE_DAILY_SESSION_LIMIT),
+        resetUtcOffsetMinutes: dailyResetOffsetSchema.parse(
+          process.env.FREE_DAILY_RESET_UTC_OFFSET_MINUTES,
+        ),
+      },
+    )
     const { token, expiresAt } = await createRealtimeToken({
       userId: user.id,
       clerkId,
@@ -59,6 +69,12 @@ export async function POST(request: NextRequest) {
       { headers: { 'Cache-Control': 'no-store' } },
     )
   } catch (error) {
+    if (error instanceof DailyPracticeLimitError) {
+      return NextResponse.json(
+        { error: 'Daily practice limit reached', code: 'daily_limit', resetAt: error.resetAt },
+        { status: 429, headers: { 'Cache-Control': 'no-store' } },
+      )
+    }
     console.error('Realtime session creation failed', {
       error: error instanceof Error ? error.message : 'Unknown error',
     })

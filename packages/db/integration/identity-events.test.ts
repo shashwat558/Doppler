@@ -277,19 +277,26 @@ describe('identity webhook inbox', () => {
     }))
 
     const attempts = await Promise.allSettled(
-      inputs.map((input) => createPracticeSession(input, { maxSessions: 1, now })),
+      inputs.map((input) =>
+        createPracticeSession(input, { maxSessions: 1, now, resetUtcOffsetMinutes: 330 }),
+      ),
     )
     expect(attempts.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
     const rejected = attempts.find((result) => result.status === 'rejected')
     expect(rejected).toMatchObject({ reason: expect.any(DailyPracticeLimitError) })
+    if (!rejected || rejected.status !== 'rejected')
+      throw new Error('Expected one rejected session')
+    expect((rejected.reason as DailyPracticeLimitError).resetAt.toISOString()).toBe(
+      '2026-12-02T18:30:00.000Z',
+    )
 
     const created = attempts.find((result) => result.status === 'fulfilled')
     if (!created || created.status !== 'fulfilled') throw new Error('Expected one created session')
     const retryInput = inputs.find((input) => input.idempotencyKey === created.value.idempotencyKey)
     if (!retryInput) throw new Error('Expected the winning session input')
-    await expect(createPracticeSession(retryInput, { maxSessions: 1, now })).resolves.toMatchObject(
-      { id: created.value.id },
-    )
+    await expect(
+      createPracticeSession(retryInput, { maxSessions: 1, now, resetUtcOffsetMinutes: 330 }),
+    ).resolves.toMatchObject({ id: created.value.id })
   })
 
   it('builds traceable weak spots and exercises after an error recurs', async () => {

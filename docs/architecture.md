@@ -175,7 +175,7 @@ The Act and final Rules have phased commencement, so the launch checklist must r
 5. Polar as a **provisional** billing target, with India checkout and Stripe-dependency acceptance unresolved; Dodo held pending the current investigation and legal review.
 6. Consent-based audio retention with default 30 days, plus user export and deletion.
 
-The owner approved the lean launch profile on 2026-12-01. Exact AI provider commitments, payment method, free cap, prices, and SLO numbers still depend on validation in later phases.
+The owner approved the lean launch profile on 2026-12-01. Phase 5 sets the launch free cap to one new session per India-local day; Phase 6 will add paid entitlement overrides. Exact payment method, prices, and SLO numbers still depend on validation in later phases.
 
 ## 10. Delivery plan
 

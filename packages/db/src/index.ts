@@ -133,6 +133,7 @@ export interface CreatePracticeSessionInput {
 export interface DailyPracticePolicy {
   maxSessions: number
   now?: Date
+  resetUtcOffsetMinutes?: number
 }
 
 export class DailyPracticeLimitError extends Error {
@@ -142,12 +143,16 @@ export class DailyPracticeLimitError extends Error {
   }
 }
 
-function utcUsageDate(now: Date) {
-  return now.toISOString().slice(0, 10)
+function usageDateForOffset(now: Date, utcOffsetMinutes: number) {
+  return new Date(now.getTime() + utcOffsetMinutes * 60_000).toISOString().slice(0, 10)
 }
 
-function nextUtcDay(now: Date) {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1))
+function nextUsageReset(now: Date, utcOffsetMinutes: number) {
+  const shifted = new Date(now.getTime() + utcOffsetMinutes * 60_000)
+  return new Date(
+    Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate() + 1) -
+      utcOffsetMinutes * 60_000,
+  )
 }
 
 /** Create a session once for a user-controlled idempotency key. */
@@ -158,7 +163,8 @@ export async function createPracticeSession(
   return db.transaction(async (tx) => {
     if (dailyPolicy) {
       const now = dailyPolicy.now ?? new Date()
-      const usageDate = utcUsageDate(now)
+      const resetUtcOffsetMinutes = dailyPolicy.resetUtcOffsetMinutes ?? 0
+      const usageDate = usageDateForOffset(now, resetUtcOffsetMinutes)
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtext(${`${input.userId}:${usageDate}`}))`,
       )
@@ -184,7 +190,7 @@ export async function createPracticeSession(
           ),
         )
       if ((usage?.sessionsStarted ?? 0) >= dailyPolicy.maxSessions) {
-        throw new DailyPracticeLimitError(nextUtcDay(now))
+        throw new DailyPracticeLimitError(nextUsageReset(now, resetUtcOffsetMinutes))
       }
 
       await tx
@@ -707,14 +713,18 @@ export async function failPronunciationAttempt(id: string, errorCode: string, au
     )
 }
 
-export async function getLearningProgressForIdentity(clerkId: string, now = new Date()) {
+export async function getLearningProgressForIdentity(
+  clerkId: string,
+  now = new Date(),
+  resetUtcOffsetMinutes = 330,
+) {
   const [user] = await db
     .select({ id: schema.users.id })
     .from(schema.users)
     .where(and(eq(schema.users.clerkId, clerkId), sql`${schema.users.deletedAt} is null`))
   if (!user) return
 
-  const usageDate = utcUsageDate(now)
+  const usageDate = usageDateForOffset(now, resetUtcOffsetMinutes)
   const [recentSessions, weakSpots, exercises, usage, totals] = await Promise.all([
     db
       .select({

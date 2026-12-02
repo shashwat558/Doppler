@@ -45,6 +45,8 @@ interface PronunciationUiState {
   result?: PronunciationResult
 }
 
+class DailyPracticeLimitError extends Error {}
+
 const scenarios: ScenarioKind[] = [
   'job_interview',
   'work_meeting',
@@ -347,6 +349,7 @@ export function PracticeRoom() {
   const [partialTranscript, setPartialTranscript] = useState('')
   const [tutorDraft, setTutorDraft] = useState('')
   const [notice, setNotice] = useState<string>()
+  const [dailyLimitReached, setDailyLimitReached] = useState(false)
   const [turnFeedback, setTurnFeedback] = useState<Record<string, TurnFeedbackResponse>>({})
   const [pronunciation, setPronunciation] = useState<Record<string, PronunciationUiState>>({})
   const [activePronunciationTurnId, setActivePronunciationTurnId] = useState<string>()
@@ -437,6 +440,7 @@ export function PracticeRoom() {
         locale,
       }),
     })
+    if (response.status === 429) throw new DailyPracticeLimitError()
     if (!response.ok) throw new Error('Unable to create realtime session')
     return practiceSessionResponseSchema.parse(await response.json())
   }, [locale])
@@ -625,6 +629,7 @@ export function PracticeRoom() {
       return
     }
     setNotice(undefined)
+    setDailyLimitReached(false)
     setRoomState('connecting')
     intentionalCloseRef.current = false
     let captureContext: AudioContext | undefined
@@ -641,10 +646,15 @@ export function PracticeRoom() {
         }
       })
       await connect()
-    } catch {
+    } catch (error) {
       await captureContext?.close()
       await stopResources()
-      setNotice(t('microphoneError'))
+      if (error instanceof DailyPracticeLimitError) {
+        setDailyLimitReached(true)
+        setNotice(t('dailyLimitReached'))
+      } else {
+        setNotice(t('microphoneError'))
+      }
       setRoomState('error')
     }
   }
@@ -753,7 +763,7 @@ export function PracticeRoom() {
           <p className="mt-4 max-w-2xl leading-7 text-[var(--ink-soft)]">{t('consent')}</p>
           <fieldset
             className="mt-8 grid gap-3 sm:grid-cols-2"
-            disabled={roomState === 'connecting'}
+            disabled={roomState === 'connecting' || dailyLimitReached}
           >
             <legend className="mb-3 text-sm font-semibold">{t('chooseScenario')}</legend>
             {scenarios.map((item) => (
@@ -799,7 +809,9 @@ export function PracticeRoom() {
             {roomState === 'connecting'
               ? t('connecting')
               : roomState === 'error'
-                ? t('tryAgain')
+                ? dailyLimitReached
+                  ? t('dailyLimitButton')
+                  : t('tryAgain')
                 : t('allowMicrophone')}
           </Button>
         </section>
