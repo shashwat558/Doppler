@@ -64,12 +64,15 @@ export function alignTranscript(referenceText: string, recognized: RecognizedWor
   const columns = recognized.length + 1
   const common = Array.from({ length: rows }, () => Array<number>(columns).fill(0))
   for (let row = expected.length - 1; row >= 0; row -= 1) {
+    const currentRow = common[row]
+    const nextRow = common[row + 1]
+    if (!currentRow || !nextRow) throw new Error('Could not build transcript alignment')
     for (let column = recognized.length - 1; column >= 0; column -= 1) {
       const matches =
         normalizedWord(expected[row] ?? '') === normalizedWord(recognized[column]?.word ?? '')
-      common[row]![column] = matches
-        ? common[row + 1]![column + 1]! + 1
-        : Math.max(common[row + 1]![column]!, common[row]![column + 1]!)
+      currentRow[column] = matches
+        ? (nextRow[column + 1] ?? 0) + 1
+        : Math.max(nextRow[column] ?? 0, currentRow[column + 1] ?? 0)
     }
   }
 
@@ -85,7 +88,8 @@ export function alignTranscript(referenceText: string, recognized: RecognizedWor
       expectedIndex += 1
       recognizedIndex += 1
     } else if (
-      common[expectedIndex + 1]![recognizedIndex]! >= common[expectedIndex]![recognizedIndex + 1]!
+      (common[expectedIndex + 1]?.[recognizedIndex] ?? 0) >=
+      (common[expectedIndex]?.[recognizedIndex + 1] ?? 0)
     ) {
       expectedIndex += 1
     } else {
