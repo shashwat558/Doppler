@@ -21,9 +21,9 @@
   },
   "devDependencies": {
     "dotenv-cli": "^11.1.0",
-    "globals": "^16.5.0",
-    "prettier": "^3.7.4",
-    "prettier-plugin-tailwindcss": "^0.7.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "prettier-plugin-tailwindcss": "^0.8.1",
     "turbo": "^2.6.1",
     "typescript": "^5.9.3"
   }
