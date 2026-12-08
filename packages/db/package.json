@@ -28,8 +28,8 @@
   },
   "dependencies": {
     "@avela/contracts": "workspace:*",
-    "drizzle-orm": "^0.44.7",
-    "postgres": "^3.4.7"
+    "drizzle-orm": "^0.45.4",
+    "postgres": "^4.2.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
